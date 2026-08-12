@@ -13,6 +13,10 @@
 #include "codec_lz.h"
 
 #define VID_MAX_FRAMES 4096   /* frames per block; bounds the mode array */
+#define VID_MB_SIZE    16     /* motion-compensation block, luma pixels */
+#define VID_MV_RANGE   16     /* motion search half-range, luma pixels */
+
+typedef struct { int8_t dx, dy; } vid_mv_t;
 
 typedef struct {
     int w, h;      /* luma plane */
@@ -31,7 +35,10 @@ typedef struct {
     uint8_t *res;   /* residual plane buffer, cap bytes */
     uint8_t *alt;   /* candidate residual for the mode decision, one frame */
     uint8_t *tmp;   /* staging for the predicted form */
-    uint8_t *lzbuf; /* staging for the lz candidate, NULL when unused */
+    vid_mv_t *mvs;  /* motion field for the block, one entry per macroblock */
+    size_t    mv_cap;
+    uint8_t  *mcres;/* candidate residual from motion compensation, one frame */
+    uint8_t  *lzbuf;/* staging for the lz candidate, NULL when unused */
     lz_scratch_t lz;
     int      has_lz;
 } vid_scratch_t;

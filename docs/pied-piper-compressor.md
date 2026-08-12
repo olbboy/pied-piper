@@ -10,7 +10,7 @@ CLI `pp` nén/giải nén lossless, viết bằng C99 thuần (~1.400 dòng, kh�
 |---|---|---|
 | `ts` | Chuỗi float64 time-series (telemetry BESS/EMS/SCADA) | Decimal detection → scale int64 → delta hoặc delta-of-delta (chọn theo bit cost đo được) → zigzag → Huffman residual hoặc bucket varint (chọn theo cost); fallback XOR kiểu Gorilla cho dữ liệu không decimal |
 | `lz` | Byte tổng quát (text, binary) | LZSS hash-chain thích ứng + mã hóa entropy cả length lẫn distance kiểu deflate (length 4–65538, distance tới 4M, hai bảng canonical Huffman/block); fallback raw block cho dữ liệu không nén được |
-| `vid` | Video raw planar (Y4M hoặc raw YUV không header) | Mỗi frame chọn dự đoán MED (LOCO-I/JPEG-LS) hoặc sai phân temporal theo bit cost đo được; residual mã hóa qua 8 context với zero-run; mỗi block còn đua với `lz` và giữ bên nhỏ hơn |
+| `vid` | Video raw planar (Y4M hoặc raw YUV không header) | Mỗi frame chọn một trong ba chế độ theo bit cost đo được: dự đoán MED (LOCO-I/JPEG-LS), sai phân temporal, hoặc bù chuyển động 16×16; residual mã hóa qua 8 context với zero-run |
 
 ## Hai điều "middle-out" mua được, và cái giá của nó
 
@@ -64,7 +64,11 @@ Vị trí trung thực: ngang x264 và hơn FFV1 khoảng 2.5 lần trên cảnh
 
 ### Codec làm gì
 
-Mỗi frame chọn một trong hai chế độ theo bit cost đo được. **SPATIAL** dùng predictor MED của JPEG-LS và FFV1: lấy `a` trái, `b` trên, `c` chéo trên-trái, nếu `c ≥ max(a,b)` thì đoán `min(a,b)`, nếu `c ≤ min(a,b)` thì đoán `max(a,b)`, còn lại đoán `a+b-c`. **TEMPORAL** lấy sai phân với frame trước **trong cùng block**, không bao giờ vượt ranh giới block, nên tính độc lập của block được giữ nguyên.
+Mỗi frame chọn một trong hai chế độ theo bit cost đo được. **SPATIAL** dùng predictor MED của JPEG-LS và FFV1: lấy `a` trái, `b` trên, `c` chéo trên-trái, nếu `c ≥ max(a,b)` thì đoán `min(a,b)`, nếu `c ≤ min(a,b)` thì đoán `max(a,b)`, còn lại đoán `a+b-c`. **TEMPORAL** lấy sai phân với frame trước **trong cùng block**, không bao giờ vượt ranh giới block, nên tính độc lập của block được giữ nguyên. **MOTION** chia frame thành macroblock 16×16, mỗi block tìm vector chuyển động riêng trong frame trước (tầm ±16 pixel, log search từ vector của block trái và trên), rồi lấy sai phân theo vector đó. Sai phân temporal chỉ đúng khi cảnh đứng yên; lia máy hoặc vật thể di chuyển làm nó vô dụng, và đó là phần lớn khoảng cách với x264. Trên footage thật, thêm MOTION đưa tỷ lệ từ 11.64x lên 13.53x.
+
+Vector được mã hóa bằng hiệu với block bên trái rồi zigzag qua một bảng Huffman 256 ký hiệu dùng chung. Các block cạnh nhau trong footage thật di chuyển cùng hướng nên hiệu đó dồn hết về 0. Chroma dùng chung vector, chia đôi trên trục nào bị subsample.
+
+Quyết định chế độ dựa trên **ước lượng entropy thật** của từng ứng viên: entropy order-0 của các literal cộng chi phí zero-run, chứ không phải tổng độ lớn residual. Khác biệt này quan trọng: dùng tổng độ lớn, bộ chọn lấy MOTION trên nội dung phẳng và gradient nơi kết quả mã hóa thực tế lại tệ hơn. Tìm kiếm chuyển động là bước đắt nhất nên nó bị bỏ qua khi frame đã mã hóa rẻ sẵn.
 
 Residual sau đó được mã hóa qua **8 context**, mỗi context một bảng Huffman riêng. Context tính từ hai residual láng giềng đã mã hóa chứ không phải từ pixel. Đo trên nội dung chi tiết dày: không context tốn 2.20 bit/pixel, context từ pixel còn 1.55, context từ residual còn 1.58. Chênh lệch 0.03 bit là cái giá rẻ để decoder chọn được bảng chỉ từ dữ liệu nó đã giải mã, không cần đan xen việc dựng lại pixel.
 
