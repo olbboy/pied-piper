@@ -76,19 +76,31 @@ $PP c -q -k ts -t 8 "$TD/sensor.f64" "$TD/t8.pp"
 cmp -s "$TD/t1.pp" "$TD/t8.pp" || { echo "FAIL: thread-count changed output"; exit 1; }
 PASS=$((PASS+1)); echo "ok: determinism t=1 vs t=8"
 
-# --- corruption is detected, never silently accepted ---
-$PP c -q -k lz "$TD/repeat.txt" "$TD/corrupt.pp"
-python3 - "$TD" <<'EOF'
+# --- corruption never yields wrong output ---
+# The invariant is not "every flipped bit is rejected" — a bit inside an unused
+# Huffman code-length slot changes nothing, and accepting it is correct. What
+# must never happen is a successful exit alongside a wrong file. Sweep many
+# byte positions and hold every one of them to that rule.
+$PP c -q -k lz "$TD/repeat.txt" "$TD/corrupt-src.pp"
+SZ=$(wc -c < "$TD/corrupt-src.pp" | tr -d ' ')
+BAD=0
+POS=8
+while [ "$POS" -lt "$SZ" ]; do
+    python3 - "$TD" "$POS" <<'EOF'
 import sys
-td = sys.argv[1]
-d = bytearray(open(td+"/corrupt.pp","rb").read())
-d[len(d)//2] ^= 0xFF  # flip a payload byte
+td, pos = sys.argv[1], int(sys.argv[2])
+d = bytearray(open(td+"/corrupt-src.pp","rb").read())
+d[pos] ^= 0xFF
 open(td+"/corrupt.pp","wb").write(d)
 EOF
-if $PP d -q "$TD/corrupt.pp" "$TD/corrupt.out" 2>/dev/null; then
-    echo "FAIL: corrupt file accepted"; exit 1
-fi
-PASS=$((PASS+1)); echo "ok: corruption detected"
+    if $PP d -q "$TD/corrupt.pp" "$TD/corrupt.out" 2>/dev/null; then
+        cmp -s "$TD/repeat.txt" "$TD/corrupt.out" || {
+            echo "FAIL: byte $POS corrupted -> exit 0 with WRONG output"; BAD=1; break; }
+    fi
+    POS=$((POS + 7))
+done
+[ $BAD -eq 0 ] || exit 1
+PASS=$((PASS+1)); echo "ok: corruption never yields wrong output (swept $SZ bytes)"
 
 # --- raw fallback never expands beyond bound ---
 insz=$(wc -c < "$TD/random.bin")

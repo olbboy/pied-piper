@@ -6,9 +6,21 @@ BIN      = pp
 $(BIN): $(SRC) src/bitio.h src/crc32.h src/codec_ts.h src/codec_lz.h
 	$(CC) $(CFLAGS) -o $(BIN) $(SRC)
 
-.PHONY: test clean
+.PHONY: test test-heavy corpus demo clean
 test: $(BIN)
 	sh tests/test-roundtrip.sh
 
+# GB-scale round-trip with a peak-RSS ceiling: guards the streaming invariant.
+test-heavy: $(BIN) corpus
+	sh tests/test-heavy.sh
+
+corpus:
+	@[ -d bench/corpus ] || python3 bench/gen_corpus.py
+	@[ -f bench/corpus/video-testsrc2.y4m ] || sh bench/gen_video_corpus.sh
+
+demo: $(BIN)
+	sh bench/demo.sh
+
 clean:
 	rm -f $(BIN)
+	rm -rf bench/corpus bench/results.json
