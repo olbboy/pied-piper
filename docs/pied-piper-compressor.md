@@ -72,7 +72,9 @@ Residual sau đó được mã hóa qua **8 context**, mỗi context một bản
 
 Cuối cùng, **mỗi block còn được nén thử bằng `lz` và bên nào nhỏ hơn thì thắng**, ghi trong byte type của block. Dự đoán và so khớp giỏi hai thứ trái ngược nhau, và vì block vốn đã độc lập nên lựa chọn có thể làm theo từng block mà không tốn gì lúc giải nén. Kết quả trên cảnh tĩnh (319x) cao hơn cả hai codec chạy riêng (295x và 225x) chính vì các block chọn khác nhau.
 
-Để tiết kiệm thời gian, ứng viên `lz` chỉ được chạy khi bản dự đoán đã nhỏ hơn 1/8 đầu vào, tức khi nội dung phẳng hoặc tĩnh đến mức `lz` có cơ hội thắng. Trên nội dung chi tiết và nhiễu, bỏ qua bước này làm encode nhanh hơn 11 đến 22 lần mà ratio chỉ giảm dưới 1%.
+Ứng viên `lz` chỉ được cấp bộ đệm khi block đúng một frame, tức khi temporal không khả dụng, và chỉ chạy khi bản dự đoán đã nhỏ hơn 1/64 đầu vào. Lý do: trên video nhiều frame, temporal đã thay thế hoàn toàn vai trò của `lz`. Đo trên 5,21 GB footage thật, tắt hẳn ứng viên đó cho kích thước giống hệt (chênh 0,005%) nhưng nhanh hơn 28 lần và tốn RAM ít hơn 3 lần.
+
+Kích thước block tính theo **số frame** (mặc định 10), không theo byte. Bản đầu đặt ngưỡng 2 MB nên ở 1080p (frame 3,1 MB) mỗi block chỉ chứa một frame và temporal bị vô hiệu hóa hoàn toàn; lỗi này chỉ lộ ra khi test trên video thật độ phân giải thật. Ngân sách RAM cho wave giới hạn 768 MB, khi vượt thì giảm số block chạy song song chứ không rút ngắn GOP, vì throughput là thứ rẻ hơn để đánh đổi.
 
 ### Cơ chế, đo trên frame đầu mỗi clip
 

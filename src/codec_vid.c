@@ -96,22 +96,29 @@ static inline int ctx_of(int left, int up) {
 
 /* ---------------- scratch ---------------- */
 
-int vid_scratch_init(vid_scratch_t *s, size_t max_block, size_t max_frame) {
+int vid_scratch_init(vid_scratch_t *s, size_t max_block, size_t max_frame, int want_lz) {
     vid_init();
     memset(s, 0, sizeof *s);
     s->cap = max_block;
     s->res = malloc(max_block);
     s->alt = malloc(max_frame ? max_frame : 1);
-    s->tmp = malloc(max_block + max_block / 2 + 65536);
-    s->lzbuf = malloc(lz_max_comp_size(max_block));
-    if (!s->res || !s->alt || !s->tmp || !s->lzbuf ||
-        lz_scratch_init(&s->lz, max_block) != 0) { vid_scratch_free(s); return -1; }
+    /* The staging buffer only has to hold a form that beats raw; anything
+     * larger trips the writer's overflow flag and falls back to a raw block. */
+    s->tmp = malloc(max_block + 8192);
+    if (!s->res || !s->alt || !s->tmp) { vid_scratch_free(s); return -1; }
+    if (want_lz) {
+        s->lzbuf = malloc(lz_max_comp_size(max_block));
+        if (!s->lzbuf || lz_scratch_init(&s->lz, max_block) != 0) {
+            vid_scratch_free(s); return -1;
+        }
+        s->has_lz = 1;
+    }
     return 0;
 }
 
 void vid_scratch_free(vid_scratch_t *s) {
     free(s->res); free(s->alt); free(s->tmp); free(s->lzbuf);
-    lz_scratch_free(&s->lz);
+    if (s->has_lz) lz_scratch_free(&s->lz);
     memset(s, 0, sizeof *s);
 }
 
@@ -351,7 +358,7 @@ size_t vid_encode(vid_scratch_t *s, const uint8_t *in, size_t n,
 
     s->tmp[0] = 1;
     bw_t w;
-    bw_init(&w, s->tmp + 1, s->cap + s->cap / 2 + 65536 - 1);
+    bw_init(&w, s->tmp + 1, s->cap + 8192 - 1);
     for (size_t f = 0; f < nframes; f++) bw_putbit(&w, modes[f]);
     bw_putbit(&w, nctx == VID_NCTX);
     if (nctx == 1) {
@@ -376,7 +383,7 @@ size_t vid_encode(vid_scratch_t *s, const uint8_t *in, size_t n,
      * find and the search is pure cost. Gating on the predicted size keeps the
      * ratio and drops encode time by roughly half on camera-like content. */
     size_t lzsize = 0;
-    if (predicted == 0 || predicted < n / 8)
+    if (s->has_lz && (predicted == 0 || predicted < n / 64))
         lzsize = lz_encode(&s->lz, in, n, s->lzbuf, lz_max_comp_size(n));
     if (lzsize && s->lzbuf[0] == 1 && (predicted == 0 || lzsize < predicted)) {
         if (lzsize + 1 < n + 1) {

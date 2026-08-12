@@ -31,14 +31,20 @@ typedef struct {
     uint8_t *res;   /* residual plane buffer, cap bytes */
     uint8_t *alt;   /* candidate residual for the mode decision, one frame */
     uint8_t *tmp;   /* staging for the predicted form */
-    uint8_t *lzbuf; /* staging for the lz candidate */
+    uint8_t *lzbuf; /* staging for the lz candidate, NULL when unused */
     lz_scratch_t lz;
+    int      has_lz;
 } vid_scratch_t;
 
 /* Builds the run-length code tables. Idempotent; call once before threads. */
 void vid_init(void);
 
-int  vid_scratch_init(vid_scratch_t *s, size_t max_block, size_t max_frame);
+/* want_lz allocates the lz candidate buffers. They are only worth their weight
+ * when a block holds a single frame: with two or more frames the temporal mode
+ * already captures the static redundancy lz was there to find, and on a 5 GB
+ * 1080p clip the candidate changed the output by 0.005% while costing 28x the
+ * encode time and 3x the memory. */
+int  vid_scratch_init(vid_scratch_t *s, size_t max_block, size_t max_frame, int want_lz);
 void vid_scratch_free(vid_scratch_t *s);
 
 /* n must be a whole number of frames. Returns compressed bytes, 0 on error. */

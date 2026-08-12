@@ -47,7 +47,14 @@
 
 #define TS_BLOCK_BYTES  (512u * 1024u)  /* 64Ki f64 samples */
 #define LZ_BLOCK_BYTES  (1024u * 1024u)
-#define VID_BLOCK_TARGET (2u * 1024u * 1024u) /* rounded down to whole frames */
+/* A vid block is a group of frames. More frames per block means more of them
+ * can use temporal prediction (only the first must be spatial), which on real
+ * 1080p footage moved the ratio from 6.8x at one frame per block to 11.6x at
+ * ten. It also scales the working set, so the wave holds fewer blocks at once
+ * rather than shrinking the group: throughput is the cheaper thing to give up. */
+#define VID_GOP_FRAMES   10
+#define VID_WAVE_BUDGET  (768u * 1024u * 1024u)
+#define VID_BYTES_PER_BLOCK 4   /* plain + coded + residual + staging */
 
 /* ---------------- wave: one batch of up to nthreads independent blocks ------ */
 
@@ -179,7 +186,8 @@ static int wave_alloc_scratch(wave_t *w) {
     for (int t = 0; t < w->nthreads; t++) {
         int rc = (w->codec == CODEC_LZ)
                ? lz_scratch_init(&w->lz[t], w->block_bytes)
-               : vid_scratch_init(&w->vid[t], w->block_bytes, w->frame_bytes);
+               : vid_scratch_init(&w->vid[t], w->block_bytes, w->frame_bytes,
+                                  w->block_bytes == w->frame_bytes);
         if (rc != 0) {
             for (int u = 0; u < t; u++) {
                 if (w->codec == CODEC_LZ) lz_scratch_free(&w->lz[u]);
@@ -304,10 +312,18 @@ static int cmd_compress(const char *inp, const char *outp, int codec,
             fclose(fi); return 1;
         }
         nframes = body / stride;
-        uint64_t per_block = VID_BLOCK_TARGET / fb;
-        if (per_block < 1) per_block = 1;
+        uint64_t per_block = VID_GOP_FRAMES;
+        if (per_block > nframes) per_block = nframes;
         if (per_block > VID_MAX_FRAMES) per_block = VID_MAX_FRAMES;
+        if (per_block * fb > 0xFFFFFFFFull) per_block = 0xFFFFFFFFull / fb;
+        if (per_block < 1) per_block = 1;
         block_bytes = (uint32_t)(per_block * fb);
+        /* keep the wave inside its memory budget by running fewer blocks at
+         * once, rather than by shortening the group and losing temporal frames */
+        uint64_t per_thread = (uint64_t)block_bytes * VID_BYTES_PER_BLOCK;
+        int fit = (int)(VID_WAVE_BUDGET / (per_thread ? per_thread : 1));
+        if (fit < 1) fit = 1;
+        if (nthreads > fit) nthreads = fit;
         usable = nframes * fb;                     /* payload only, markers elided */
         meta_len = vid_meta_write(&y4m, meta);
     } else {
