@@ -70,6 +70,32 @@ check "repetitive text"     lz "$TD/repeat.txt"
 check "one-symbol block"    lz "$TD/onesym.bin"
 check "sensor data via lz"  lz "$TD/sensor.f64"
 
+# --- vid codec: Y4M and headerless raw, every chroma layout ---
+if command -v ffmpeg >/dev/null; then
+    for FMT in yuv420p yuv422p yuv444p gray; do
+        ffmpeg -loglevel error -y -f lavfi -i "testsrc2=size=64x48:rate=10" -t 0.4 \
+            -pix_fmt $FMT "$TD/v-$FMT.y4m"
+        $PP c -q -k vid "$TD/v-$FMT.y4m" "$TD/v.pp"
+        $PP d -q "$TD/v.pp" "$TD/v.out"
+        cmp -s "$TD/v-$FMT.y4m" "$TD/v.out" || { echo "FAIL: vid $FMT round-trip"; exit 1; }
+        PASS=$((PASS+1)); echo "ok: vid $FMT (Y4M)"
+    done
+    # headerless raw planar, the shape sensors and capture cards dump
+    ffmpeg -loglevel error -y -f lavfi -i "testsrc2=size=64x48:rate=10" -t 0.4 \
+        -pix_fmt yuv420p -f rawvideo "$TD/raw.yuv"
+    $PP c -q -g 64x48 "$TD/raw.yuv" "$TD/raw.pp"
+    $PP d -q "$TD/raw.pp" "$TD/raw.out"
+    cmp -s "$TD/raw.yuv" "$TD/raw.out" || { echo "FAIL: vid headerless raw round-trip"; exit 1; }
+    PASS=$((PASS+1)); echo "ok: vid headerless raw (-g 64x48)"
+    # a non-video file must be refused, not silently mangled
+    if $PP c -q -k vid "$TD/repeat.txt" "$TD/bad.pp" 2>/dev/null; then
+        echo "FAIL: vid accepted a non-Y4M file"; exit 1
+    fi
+    PASS=$((PASS+1)); echo "ok: vid refuses non-Y4M input"
+else
+    echo "skip: vid tests (ffmpeg not installed)"
+fi
+
 # --- determinism across thread counts (blocks are context-free) ---
 $PP c -q -k ts -t 1 "$TD/sensor.f64" "$TD/t1.pp"
 $PP c -q -k ts -t 8 "$TD/sensor.f64" "$TD/t8.pp"

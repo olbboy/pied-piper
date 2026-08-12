@@ -1,12 +1,13 @@
 CC      ?= cc
 CFLAGS  ?= -O2 -std=c99 -Wall -Wextra -pthread
-SRC      = src/pp_main.c src/codec_ts.c src/codec_lz.c
+SRC      = src/pp_main.c src/codec_ts.c src/codec_lz.c src/codec_vid.c
 BIN      = pp
 
-$(BIN): $(SRC) src/bitio.h src/crc32.h src/codec_ts.h src/codec_lz.h
+$(BIN): $(SRC) src/bitio.h src/crc32.h src/huffman.h src/y4m.h \
+       src/codec_ts.h src/codec_lz.h src/codec_vid.h
 	$(CC) $(CFLAGS) -o $(BIN) $(SRC)
 
-.PHONY: test test-heavy corpus demo clean
+.PHONY: test test-heavy corpus demo demo-video clean
 test: $(BIN)
 	sh tests/test-roundtrip.sh
 
@@ -20,6 +21,10 @@ corpus:
 
 demo: $(BIN)
 	sh bench/demo.sh
+
+# What pp does to video, and why: three content classes vs FFV1 and x264.
+demo-video: $(BIN)
+	sh bench/demo-video.sh
 
 clean:
 	rm -f $(BIN)
