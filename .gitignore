@@ -1,0 +1,4 @@
+# build + benchmark artifacts (regenerable: make / gen_corpus.py / benchmark.py)
+pp
+bench/corpus/
+bench/results.json

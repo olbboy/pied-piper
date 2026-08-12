@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""gen_corpus.py — build the pied-piper benchmark corpus.
+
+Time-series files (.f64) are SYNTHETIC, generated from documented physical
+models with realistic quantization (real SCADA/telemetry is quantized).
+General files are REAL data taken from this repository. Every file is
+labeled in MANIFEST.json. Deterministic (fixed seeds).
+"""
+import json
+import math
+import os
+import random
+import struct
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "corpus")
+MAIN_REPO = "/Users/leo/Workspace/startup-c-vision/market-research"
+N = 1_000_000  # samples per synthetic series (8 MB)
+
+
+def write_f64(name, values):
+    path = os.path.join(OUT, name)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<%dd" % len(values), *values))
+    return path
+
+
+def gen_pv_power():
+    """PV plant output, 1 Hz. Diurnal sine envelope + cloud transients
+    (Markov on/off) + inverter noise, quantized to 0.1 kW."""
+    random.seed(101)
+    out = []
+    cloud = 1.0
+    for i in range(N):
+        t = (i % 86400) / 86400.0
+        sun = max(0.0, math.sin((t - 0.25) * 2 * math.pi))  # daylight bell
+        if random.random() < 0.0008:                        # cloud edge event
+            cloud = random.uniform(0.3, 1.0)
+        cloud += (1.0 - cloud) * 0.001                      # slow clearing
+        p = 5000.0 * sun * cloud + random.gauss(0, 2.0)
+        out.append(round(max(0.0, p), 1))
+    return write_f64("pv-power.f64", out)
+
+
+def gen_battery_soc():
+    """BESS state-of-charge %, charge/discharge cycles with rest plateaus,
+    quantized to 0.01 % (typical BMS reporting)."""
+    random.seed(102)
+    out = []
+    soc, mode, hold = 55.0, +1, 0
+    for _ in range(N):
+        if hold > 0:
+            hold -= 1
+        else:
+            soc += mode * (0.0008 + random.gauss(0, 0.0001))
+            if soc >= 95.0:
+                mode, hold = -1, random.randint(200, 3000)
+            elif soc <= 12.0:
+                mode, hold = +1, random.randint(200, 3000)
+        out.append(round(min(100.0, max(0.0, soc)), 2))
+    return write_f64("battery-soc.f64", out)
+
+
+def gen_grid_freq():
+    """Grid frequency around 50 Hz, AR(1) mean-reverting process,
+    quantized to 0.001 Hz (PMU-class reporting)."""
+    random.seed(103)
+    out = []
+    f = 50.0
+    for _ in range(N):
+        f += -0.02 * (f - 50.0) + random.gauss(0, 0.002)
+        out.append(round(f, 3))
+    return write_f64("grid-freq.f64", out)
+
+
+def gen_noise_worstcase():
+    """Adversarial worst case: full-precision uniform floats. The honest
+    lower bound — no codec should be expected to compress this."""
+    random.seed(104)
+    out = [random.random() for _ in range(N // 4)]
+    return write_f64("noise-worstcase.f64", out)
+
+
+def gen_real_general():
+    """REAL data from this repository: concatenated market reports (text)
+    and the research SQLite DB (binary)."""
+    made = []
+    reports_dir = os.path.join(MAIN_REPO, "reports")
+    buf = []
+    if os.path.isdir(reports_dir):
+        for root, _, files in os.walk(reports_dir):
+            for fn in sorted(files):
+                if fn.endswith(".md"):
+                    with open(os.path.join(root, fn), "rb") as f:
+                        buf.append(f.read())
+    if buf:
+        p = os.path.join(OUT, "reports-text.dat")
+        with open(p, "wb") as f:
+            f.write(b"\n".join(buf))
+        made.append(p)
+    db = os.path.join(MAIN_REPO, "data", "market-research.db")
+    if os.path.isfile(db):
+        p = os.path.join(OUT, "sqlite-db.dat")
+        with open(db, "rb") as fin, open(p, "wb") as fout:
+            fout.write(fin.read())
+        made.append(p)
+    return made
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    manifest = {}
+    for path, origin, model in [
+        (gen_pv_power(), "synthetic",
+         "PV output 1Hz: diurnal sine * Markov cloud factor + N(0,2) noise, quantized 0.1 kW, seed 101"),
+        (gen_battery_soc(), "synthetic",
+         "BESS SoC: charge/discharge ramps + rest plateaus, quantized 0.01 %, seed 102"),
+        (gen_grid_freq(), "synthetic",
+         "Grid frequency: AR(1) mean-reverting around 50 Hz, quantized 0.001 Hz, seed 103"),
+        (gen_noise_worstcase(), "synthetic",
+         "Uniform full-precision floats — adversarial incompressible bound, seed 104"),
+    ]:
+        manifest[os.path.basename(path)] = {
+            "origin": origin, "model": model,
+            "bytes": os.path.getsize(path), "codec": "ts",
+        }
+    for path in gen_real_general():
+        manifest[os.path.basename(path)] = {
+            "origin": "real (this repository)", "model": "verbatim repo data",
+            "bytes": os.path.getsize(path), "codec": "lz",
+        }
+    with open(os.path.join(OUT, "MANIFEST.json"), "w") as f:
+        json.dump(manifest, f, indent=2)
+    for k, v in manifest.items():
+        print(f"{k:24s} {v['bytes']:>10,} B  {v['origin']}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

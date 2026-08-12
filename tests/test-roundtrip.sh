@@ -1,0 +1,101 @@
+#!/bin/sh
+# test-roundtrip.sh — bit-exact round-trip + edge cases for pied-piper.
+# Run from tools/pied-piper (make test). Exits non-zero on first failure.
+set -e
+
+PP=./pp
+TD="$(mktemp -d)"
+trap 'rm -rf "$TD"' EXIT
+PASS=0
+
+check() { # check <name> <codec> <file>
+    name="$1"; codec="$2"; f="$3"
+    $PP c -q -k "$codec" "$f" "$TD/c.pp"
+    $PP d -q "$TD/c.pp" "$TD/d.out"
+    cmp -s "$f" "$TD/d.out" || { echo "FAIL: $name ($codec) round-trip mismatch"; exit 1; }
+    PASS=$((PASS+1))
+    echo "ok: $name ($codec)"
+}
+
+# --- corpus fixtures ---
+: > "$TD/empty"
+
+printf 'abc' > "$TD/tiny3"                      # 3 bytes: ts -> all tail
+printf 'abcdefg' > "$TD/tiny7"                  # 7 bytes: ts -> all tail
+printf 'abcdefgh' > "$TD/tiny8"                 # exactly one f64 sample
+
+python3 - "$TD" <<'EOF'
+import struct, sys, math, random
+td = sys.argv[1]
+# constant series (best case: 1 bit/sample after first)
+open(td+"/const.f64","wb").write(struct.pack("<10000d", *([42.5]*10000)))
+# NaN / Inf / -0.0 / denormal bit patterns
+special = [float("nan"), float("inf"), float("-inf"), -0.0, 0.0, 5e-324, 1.7e308] * 300
+open(td+"/special.f64","wb").write(struct.pack("<%dd" % len(special), *special))
+# quantized sensor walk (realistic telemetry: 2 decimals)
+random.seed(7)
+v, out = 230.0, []
+for _ in range(300000):
+    v += random.gauss(0, 0.05)
+    out.append(round(v, 2))
+open(td+"/sensor.f64","wb").write(struct.pack("<%dd" % len(out), *out))
+# full-precision noisy floats (worst case for XOR codec)
+random.seed(8)
+out = [random.random() for _ in range(100000)]
+open(td+"/noise.f64","wb").write(struct.pack("<%dd" % len(out), *out))
+# random bytes (lz raw-fallback path)
+random.seed(9)
+open(td+"/random.bin","wb").write(bytes(random.getrandbits(8) for _ in range(300000)))
+# highly repetitive text (lz best case)
+open(td+"/repeat.txt","wb").write(b"the quick brown fox jumps over the lazy dog. " * 20000)
+# single distinct byte (huffman 1-symbol edge)
+open(td+"/onesym.bin","wb").write(b"\x00" * 65536)
+EOF
+
+# --- ts codec ---
+check "empty file"          ts "$TD/empty"
+check "3-byte tail-only"    ts "$TD/tiny3"
+check "7-byte tail-only"    ts "$TD/tiny7"
+check "single sample"       ts "$TD/tiny8"
+check "constant series"     ts "$TD/const.f64"
+check "NaN/Inf/denormals"   ts "$TD/special.f64"
+check "quantized sensor"    ts "$TD/sensor.f64"
+check "full-noise floats"   ts "$TD/noise.f64"
+
+# --- lz codec ---
+check "empty file"          lz "$TD/empty"
+check "tiny text"           lz "$TD/tiny7"
+check "random bytes"        lz "$TD/random.bin"
+check "repetitive text"     lz "$TD/repeat.txt"
+check "one-symbol block"    lz "$TD/onesym.bin"
+check "sensor data via lz"  lz "$TD/sensor.f64"
+
+# --- determinism across thread counts (blocks are context-free) ---
+$PP c -q -k ts -t 1 "$TD/sensor.f64" "$TD/t1.pp"
+$PP c -q -k ts -t 8 "$TD/sensor.f64" "$TD/t8.pp"
+cmp -s "$TD/t1.pp" "$TD/t8.pp" || { echo "FAIL: thread-count changed output"; exit 1; }
+PASS=$((PASS+1)); echo "ok: determinism t=1 vs t=8"
+
+# --- corruption is detected, never silently accepted ---
+$PP c -q -k lz "$TD/repeat.txt" "$TD/corrupt.pp"
+python3 - "$TD" <<'EOF'
+import sys
+td = sys.argv[1]
+d = bytearray(open(td+"/corrupt.pp","rb").read())
+d[len(d)//2] ^= 0xFF  # flip a payload byte
+open(td+"/corrupt.pp","wb").write(d)
+EOF
+if $PP d -q "$TD/corrupt.pp" "$TD/corrupt.out" 2>/dev/null; then
+    echo "FAIL: corrupt file accepted"; exit 1
+fi
+PASS=$((PASS+1)); echo "ok: corruption detected"
+
+# --- raw fallback never expands beyond bound ---
+insz=$(wc -c < "$TD/random.bin")
+$PP c -q -k lz "$TD/random.bin" "$TD/rand.pp"
+outsz=$(wc -c < "$TD/rand.pp")
+bound=$((insz + insz / 1048576 * 16 + 128))
+[ "$outsz" -le "$bound" ] || { echo "FAIL: expansion $insz -> $outsz exceeds bound"; exit 1; }
+PASS=$((PASS+1)); echo "ok: incompressible expansion bounded ($insz -> $outsz)"
+
+echo "ALL $PASS TESTS PASSED"
