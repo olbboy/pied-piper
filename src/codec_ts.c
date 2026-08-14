@@ -1,45 +1,38 @@
-/* codec_ts.c — time-series float64 codec, two modes chosen per block:
+/* codec_ts.c — lossless float64 time-series codec.
  *
- *   INT mode  — when every value in the block is exactly m * 10^-k
- *               (k <= 7, |m| < 9e14): scale to int64, then delta or
- *               delta-of-delta (cheaper of the two, decided by measured
- *               bit cost), zigzag + prefix-bucket varint. This is what
- *               quantized SCADA/BMS/PMU telemetry actually looks like,
- *               and where XOR codecs waste bits (0.01 steps are not dyadic).
- *   XOR mode  — Gorilla-style XOR-of-previous fallback for everything else
- *               (full-precision floats, NaN/Inf, mixed content).
+ * Telemetry is quantised at the sensor: a value reads 230.47, never
+ * 230.4700000000000273. Recovering the integer behind the decimal turns a
+ * float problem into an integer one, and integers a few units apart cost a few
+ * bits instead of sixty-four.
  *
- * INT-mode residuals are entropy-coded when that measurably wins: symbol =
- * min(zigzag, 255) through a canonical Huffman table (255 = escape + bucket
- * varint). Plain bucket varint is kept for blocks where the 128-byte table
- * would not pay for itself — chosen by exact bit cost, never by guess.
+ * INT mode, taken whenever every sample survives the round trip through a
+ * scaled int64:
+ *   stride   difference against the same column one row back, not against the
+ *            previous sample, because dumps interleave columns
+ *   delta    or delta-of-delta, whichever measures cheaper
+ *   coding   magnitude bucket through an adaptive binary range coder, with the
+ *            previous bucket as context, then the bits under the leading one
  *
- * Block header: 1 bit mode. INT: +3 bits k, +1 bit dod, +1 bit huff.
- * Blocks are self-contained — the middle-out property (parallel + random access).
+ * XOR mode is the Gorilla scheme, for data that is not decimal-quantised.
  *
- * Bucket code for zigzagged residual z:
- *   '0'                  z == 0
- *   '10'    +  7 bits    z <= 0x7F
- *   '110'   + 12 bits    z <= 0xFFF
- *   '1110'  + 20 bits    z <= 0xFFFFF
- *   '11110' + 32 bits    z <= 0xFFFFFFFF
- *   '11111' + 64 bits    otherwise
+ * The range coder replaced canonical Huffman here for the same reasons it did
+ * in the other two codecs: a Huffman symbol costs a whole bit, and a quiet
+ * sensor emits nothing but zeros, which should cost almost nothing. It also
+ * removes the 1024-bit code-length table that every block used to carry.
  */
 #include "codec_ts.h"
-#include "bitio.h"
-#include "huffman.h"
+#include "rangecoder.h"
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
-#include <stdlib.h>
 
-#define TS_NSYM   256 /* residual symbols: zigzag 0..254 + 255 = escape */
-#define TS_ESCAPE 255
+static const int ts_strides[TS_NSTRIDE] = {1, 2, 3, 4, 5, 6, 8, 10, 12, 16};
 
 static inline uint64_t f64_bits(double d) {
-    uint64_t u; memcpy(&u, &d, sizeof u); return u;
+    uint64_t u; memcpy(&u, &d, 8); return u;
 }
 static inline double bits_f64(uint64_t u) {
-    double d; memcpy(&d, &u, sizeof d); return d;
+    double d; memcpy(&d, &u, 8); return d;
 }
 static inline uint64_t zigzag(int64_t v) {
     return ((uint64_t)v << 1) ^ (uint64_t)(v >> 63);
@@ -48,223 +41,282 @@ static inline int64_t unzigzag(uint64_t z) {
     return (int64_t)(z >> 1) ^ -(int64_t)(z & 1);
 }
 
-/* ---------------- INT mode helpers ---------------- */
+/* Magnitude bucket: 0 for zero, otherwise the number of significant bits. */
+static inline int buck_of(uint64_t z) {
+    return z ? 64 - __builtin_clzll(z) : 0;
+}
+
+/* ---------------- decimal detection ---------------- */
 
 static const double POW10[8] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000};
 
-/* Try to represent all samples as m * 10^-k for the smallest k in 0..7.
- * Requires bit-exact reconstruction: (double)m / 10^k == original bits. */
+/* True when every sample is exactly representable as an int64 scaled by 10^k,
+ * for the smallest k that works. Verified by round trip, never assumed. */
 static int detect_decimal(const double *s, size_t n, int64_t *m, int *k_out) {
-    for (int k = 0; k <= 7; k++) {
+    for (int k = 0; k < 8; k++) {
+        double scale = POW10[k];
         int ok = 1;
         for (size_t i = 0; i < n; i++) {
-            double v = s[i];
-            if (!isfinite(v) || fabs(v) > 9e14) { ok = 0; break; }
-            double scaled = v * POW10[k];
-            if (fabs(scaled) > 9.1e15) { ok = 0; break; }
-            int64_t mi = llround(scaled);
-            if (f64_bits((double)mi / POW10[k]) != f64_bits(v)) { ok = 0; break; }
-            m[i] = mi;
+            double v = s[i] * scale;
+            if (!(v >= -4.5e18 && v <= 4.5e18)) { ok = 0; break; }
+            int64_t r = (int64_t)llround(v);
+            if ((double)r / scale != s[i]) { ok = 0; break; }
+            m[i] = r;
         }
         if (ok) { *k_out = k; return 1; }
     }
     return 0;
 }
 
-static inline int bucket_bits(uint64_t z) {
-    if (z == 0) return 1;
-    if (z <= 0x7F) return 2 + 7;
-    if (z <= 0xFFF) return 3 + 12;
-    if (z <= 0xFFFFF) return 4 + 20;
-    if (z <= 0xFFFFFFFFull) return 5 + 32;
-    return 5 + 64;
-}
+/* ---------------- residual cost, in bits ---------------- */
 
-static inline void bucket_put(bw_t *w, uint64_t z) {
-    if (z == 0) { bw_putbit(w, 0); return; }
-    if (z <= 0x7F) { bw_put(w, 0x2, 2); bw_put(w, z, 7); return; }
-    if (z <= 0xFFF) { bw_put(w, 0x6, 3); bw_put(w, z, 12); return; }
-    if (z <= 0xFFFFF) { bw_put(w, 0xE, 4); bw_put(w, z, 20); return; }
-    if (z <= 0xFFFFFFFFull) { bw_put(w, 0x1E, 5); bw_put(w, z, 32); return; }
-    bw_put(w, 0x1F, 5); bw_put(w, z, 64);
-}
-
-static inline uint64_t bucket_get(br_t *r) {
-    if (br_getbit(r) == 0) return 0;
-    if (br_getbit(r) == 0) return br_get(r, 7);
-    if (br_getbit(r) == 0) return br_get(r, 12);
-    if (br_getbit(r) == 0) return br_get(r, 20);
-    if (br_getbit(r) == 0) return br_get(r, 32);
-    return br_get(r, 64);
+/* Rough bit cost of a stride and difference order, used only to choose between
+ * them. A zero is charged one bit and anything else its magnitude plus the
+ * bucket overhead.
+ *
+ * An order-0 entropy estimate was tried here and measured WORSE: it scored
+ * battery state-of-charge at 142.7x against this estimate's 147.2x, because
+ * entropy alone cannot see what the context model does with long zero runs, so
+ * it undervalued the mode that produces them. The cruder estimate happens to
+ * lean the right way. */
+static uint64_t stream_cost(const int64_t *m, size_t n, int stride, int dod) {
+    uint64_t cost = 0;
+    for (size_t i = (size_t)stride; i < n; i++) {
+        int64_t d = m[i] - m[i - stride];
+        int64_t res = d;
+        if (dod) {
+            int64_t pd = (i >= (size_t)stride * 2) ? m[i - stride] - m[i - stride * 2] : 0;
+            res = d - pd;
+        }
+        int b = buck_of(zigzag(res));
+        cost += (uint64_t)(b ? b + 6 : 1);
+    }
+    return cost;
 }
 
 /* ---------------- encode ---------------- */
 
 size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) {
-    bw_t w;
-    bw_init(&w, out, cap);
-    if (n == 0) return bw_flush(&w);
+    if (cap < 2) return 0;
+    if (n == 0) { out[0] = 0; return 1; }
 
-    int64_t *m = malloc(n * sizeof(int64_t));
+    ts_model_t *m = malloc(sizeof *m);
+    int64_t *q = malloc(n * sizeof(int64_t));
+    if (!m || !q) { free(m); free(q); return 0; }
+    rc_prob_init((rc_prob_t *)m, sizeof *m / sizeof(rc_prob_t));
+
     int k = 0;
-    int is_int = m ? detect_decimal(samples, n, m, &k) : 0;
+    int is_int = detect_decimal(samples, n, q, &k);
+
+    out[0] = 1;
+    rc_enc_t e;
+    rc_enc_init(&e, out + 1, cap - 1);
 
     if (is_int) {
-        /* choose delta vs delta-of-delta by exact bit cost */
-        uint64_t cost_d = 0, cost_dd = 0;
-        int64_t prev = m[0], pd = 0;
-        for (size_t i = 1; i < n; i++) {
-            int64_t d = m[i] - prev;
-            cost_d += bucket_bits(zigzag(d));
-            cost_dd += bucket_bits(zigzag(d - pd));
-            pd = d;
-            prev = m[i];
-        }
-        int use_dod = cost_dd < cost_d;
-
-        /* residual stream (n-1 zigzag values) for the chosen scheme */
-        int64_t m0_saved = m[0];
-        uint64_t *zz = malloc((n > 1 ? n - 1 : 1) * sizeof(uint64_t));
-        if (!zz) { free(m); return 0; }
-        prev = m[0]; pd = 0;
-        for (size_t i = 1; i < n; i++) {
-            int64_t d = m[i] - prev;
-            zz[i - 1] = zigzag(use_dod ? d - pd : d);
-            pd = d;
-            prev = m[i];
-        }
-        free(m);
-
-        /* plain-bucket cost vs huffman cost (256-sym table = 1024 bits) */
-        uint32_t freq[TS_NSYM] = {0};
-        uint64_t cost_plain = 0, cost_escape_extra = 0;
-        for (size_t i = 0; n > 1 && i < n - 1; i++) {
-            cost_plain += bucket_bits(zz[i]);
-            if (zz[i] < TS_ESCAPE) freq[zz[i]]++;
-            else { freq[TS_ESCAPE]++; cost_escape_extra += bucket_bits(zz[i]); }
-        }
-        uint32_t freq_copy[TS_NSYM];
-        memcpy(freq_copy, freq, sizeof freq);
-        int len[TS_NSYM];
-        huf_lengths(freq_copy, TS_NSYM, len);
-        uint64_t cost_huf = TS_NSYM * 4 + cost_escape_extra;
-        for (int s = 0; s < TS_NSYM; s++) cost_huf += (uint64_t)freq[s] * (uint64_t)len[s];
-        int use_huf = cost_huf < cost_plain;
-
-        bw_putbit(&w, 1);               /* mode = INT */
-        bw_put(&w, (uint64_t)k, 3);
-        bw_putbit(&w, use_dod);
-        bw_putbit(&w, use_huf);
-        bw_put(&w, (uint64_t)m0_saved, 64); /* first value raw */
-
-        if (use_huf) {
-            uint32_t code[TS_NSYM];
-            huf_codes(len, TS_NSYM, code);
-            for (int s = 0; s < TS_NSYM; s++) bw_put(&w, (uint64_t)len[s], 4);
-            for (size_t i = 0; n > 1 && i < n - 1; i++) {
-                int s = zz[i] < TS_ESCAPE ? (int)zz[i] : TS_ESCAPE;
-                bw_put(&w, code[s], len[s]);
-                if (s == TS_ESCAPE) bucket_put(&w, zz[i]);
+        int best_stride = 1, best_dod = 0;
+        uint64_t best = UINT64_MAX;
+        for (int si = 0; si < TS_NSTRIDE; si++) {
+            int s = ts_strides[si];
+            if ((size_t)s * 2 >= n) break;
+            for (int dod = 0; dod < 2; dod++) {
+                uint64_t c = stream_cost(q, n, s, dod);
+                if (c < best) { best = c; best_stride = s; best_dod = dod; }
             }
-        } else {
-            for (size_t i = 0; n > 1 && i < n - 1; i++) bucket_put(&w, zz[i]);
         }
-        free(zz);
-        return bw_flush(&w);
-    }
-    free(m);
 
-    /* XOR fallback (Gorilla-style) */
-    bw_putbit(&w, 0);                   /* mode = XOR */
-    uint64_t prev = f64_bits(samples[0]);
-    bw_put(&w, prev, 64);
+        rc_encode_direct(&e, 1, 1);                    /* mode = INT */
+        rc_encode_direct(&e, (uint32_t)k, 3);
+        rc_encode_direct(&e, (uint32_t)best_dod, 1);
+        rc_encode_direct(&e, (uint32_t)(best_stride - 1), 5);
 
-    int prev_lead = -1, prev_trail = 0;
-    for (size_t i = 1; i < n; i++) {
-        uint64_t cur = f64_bits(samples[i]);
-        uint64_t x = prev ^ cur;
-        prev = cur;
-        if (x == 0) { bw_putbit(&w, 0); continue; }
-        bw_putbit(&w, 1);
-        int lead = __builtin_clzll(x);
-        int trail = __builtin_ctzll(x);
-        if (lead > 31) lead = 31;
-        if (prev_lead >= 0 && lead >= prev_lead && trail >= prev_trail) {
-            bw_putbit(&w, 0);
-            bw_put(&w, x >> prev_trail, 64 - prev_lead - prev_trail);
-        } else {
-            bw_putbit(&w, 1);
-            int width = 64 - lead - trail;
-            bw_put(&w, (uint64_t)lead, 5);
-            bw_put(&w, (uint64_t)(width & 63), 6);
-            bw_put(&w, x >> trail, width);
-            prev_lead = lead;
-            prev_trail = trail;
+        /* the first row of each column goes out verbatim */
+        size_t seed = (size_t)best_stride < n ? (size_t)best_stride : n;
+        for (size_t i = 0; i < seed; i++) {
+            rc_encode_direct(&e, (uint32_t)((uint64_t)q[i] >> 32), 32);
+            rc_encode_direct(&e, (uint32_t)((uint64_t)q[i] & 0xFFFFFFFFu), 32);
+        }
+
+        int prev_buck = 0;
+        for (size_t i = seed; i < n; i++) {
+            int64_t d = q[i] - q[i - best_stride];
+            int64_t res = d;
+            if (best_dod) {
+                int64_t pd = (i >= seed + (size_t)best_stride)
+                           ? q[i - best_stride] - q[i - best_stride * 2] : 0;
+                res = d - pd;
+            }
+            uint64_t z = zigzag(res);
+            int b = buck_of(z);
+            int ctx = prev_buck < TS_NCTX ? prev_buck : TS_NCTX - 1;
+            rc_encode_bit(&e, &m->zero[ctx], z == 0);
+            uint32_t sym = z < TS_ESCAPE ? (uint32_t)z : TS_ESCAPE;
+            if (z != 0) rc_encode_tree(&e, m->sym[ctx], 8, sym);
+            if (z != 0 && sym == TS_ESCAPE) {
+                rc_encode_tree(&e, m->buck, 7, (uint32_t)b);
+                uint64_t rest = z & (((uint64_t)1 << (b - 1)) - 1);
+                rc_encode_bit(&e, &m->low[b < 16 ? b : 15],
+                              (int)((rest >> (b - 2)) & 1));
+                if (b > 2) rc_encode_direct(&e,
+                    (uint32_t)(rest & (((uint64_t)1 << (b - 2)) - 1)), b - 2);
+            }
+            prev_buck = b;
+        }
+    } else {
+        rc_encode_direct(&e, 0, 1);                    /* mode = XOR */
+        uint64_t prev = f64_bits(samples[0]);
+        rc_encode_direct(&e, (uint32_t)(prev >> 32), 32);
+        rc_encode_direct(&e, (uint32_t)(prev & 0xFFFFFFFFu), 32);
+
+        int prev_lead = -1, prev_trail = 0;
+        for (size_t i = 1; i < n; i++) {
+            uint64_t cur = f64_bits(samples[i]);
+            uint64_t x = prev ^ cur;
+            prev = cur;
+            if (x == 0) { rc_encode_bit(&e, &m->xzero[0], 0); continue; }
+            rc_encode_bit(&e, &m->xzero[0], 1);
+            int lead = __builtin_clzll(x);
+            int trail = __builtin_ctzll(x);
+            if (lead > 31) lead = 31;
+            if (prev_lead >= 0 && lead >= prev_lead && trail >= prev_trail) {
+                rc_encode_bit(&e, &m->xsame[0], 0);
+                int width = 64 - prev_lead - prev_trail;
+                uint64_t v = x >> prev_trail;
+                if (width > 32) rc_encode_direct(&e, (uint32_t)(v >> 32), width - 32);
+                rc_encode_direct(&e, (uint32_t)(v & 0xFFFFFFFFu), width > 32 ? 32 : width);
+            } else {
+                rc_encode_bit(&e, &m->xsame[0], 1);
+                int width = 64 - lead - trail;
+                rc_encode_tree(&e, m->xlead, 5, (uint32_t)lead);
+                rc_encode_tree(&e, m->xwidth, 6, (uint32_t)(width & 63));
+                uint64_t v = x >> trail;
+                if (width > 32) rc_encode_direct(&e, (uint32_t)(v >> 32), width - 32);
+                rc_encode_direct(&e, (uint32_t)(v & 0xFFFFFFFFu), width > 32 ? 32 : width);
+                prev_lead = lead;
+                prev_trail = trail;
+            }
         }
     }
-    return bw_flush(&w);
+
+    size_t comp = rc_enc_flush(&e);
+    free(m); free(q);
+
+    if (comp == 0 || comp + 1 >= n * 8 + 1) {
+        /* raw fallback keeps expansion bounded on data that models badly */
+        if (cap < n * 8 + 1) return 0;
+        out[0] = 0;
+        memcpy(out + 1, samples, n * 8);
+        return n * 8 + 1;
+    }
+    return comp + 1;
 }
 
 /* ---------------- decode ---------------- */
 
 int ts_decode_f64(const uint8_t *in, size_t inlen, double *out, size_t n) {
-    br_t r;
-    br_init(&r, in, inlen);
     if (n == 0) return 0;
+    if (inlen < 1) return -1;
 
-    if (br_getbit(&r) == 1) {           /* INT mode */
-        int k = (int)br_get(&r, 3);
-        int use_dod = br_getbit(&r);
-        int use_huf = br_getbit(&r);
-        int64_t prev = (int64_t)br_get(&r, 64); /* stream order: m0, then table */
-        huf_dec_t dec;
-        if (use_huf) {
-            int len[TS_NSYM];
-            for (int s = 0; s < TS_NSYM; s++) len[s] = (int)br_get(&r, 4);
-            huf_dec_init(len, TS_NSYM, &dec);
+    if (in[0] == 0) {
+        if (inlen - 1 < n * 8) return -1;
+        memcpy(out, in + 1, n * 8);
+        return 0;
+    }
+    if (in[0] != 1) return -1;
+
+    ts_model_t *m = malloc(sizeof *m);
+    if (!m) return -1;
+    rc_prob_init((rc_prob_t *)m, sizeof *m / sizeof(rc_prob_t));
+
+    rc_dec_t d;
+    rc_dec_init(&d, in + 1, inlen - 1);
+
+    if (rc_decode_direct(&d, 1)) {                     /* INT mode */
+        int k = (int)rc_decode_direct(&d, 3);
+        int use_dod = (int)rc_decode_direct(&d, 1);
+        int stride = (int)rc_decode_direct(&d, 5) + 1;
+        if (k > 7 || stride < 1) { free(m); return -1; }
+
+        int64_t *q = malloc(n * sizeof(int64_t));
+        if (!q) { free(m); return -1; }
+
+        size_t seed = (size_t)stride < n ? (size_t)stride : n;
+        for (size_t i = 0; i < seed; i++) {
+            uint64_t hi = rc_decode_direct(&d, 32);
+            uint64_t lo = rc_decode_direct(&d, 32);
+            q[i] = (int64_t)((hi << 32) | lo);
+            out[i] = (double)q[i] / POW10[k];
         }
-        out[0] = (double)prev / POW10[k];
-        int64_t pd = 0;
-        for (size_t i = 1; i < n; i++) {
+
+        int prev_buck = 0;
+        for (size_t i = seed; i < n; i++) {
+            int ctx = prev_buck < TS_NCTX ? prev_buck : TS_NCTX - 1;
             uint64_t z;
-            if (use_huf) {
-                int s = huf_dec_sym(&r, &dec);
-                if (s < 0) return -1;
-                z = (s == TS_ESCAPE) ? bucket_get(&r) : (uint64_t)s;
+            int b;
+            if (rc_decode_bit(&d, &m->zero[ctx])) {
+                z = 0; b = 0;
             } else {
-                z = bucket_get(&r);
+            uint32_t sym = rc_decode_tree(&d, m->sym[ctx], 8);
+            if (d.overflow) { free(q); free(m); return -1; }
+            if (sym < TS_ESCAPE) {
+                z = sym;
+                b = buck_of(z);
+            } else {
+                b = (int)rc_decode_tree(&d, m->buck, 7);
+                if (b < 2 || b >= TS_MAXBUCK) { free(q); free(m); return -1; }
+                uint64_t rest = (uint64_t)rc_decode_bit(&d, &m->low[b < 16 ? b : 15]) << (b - 2);
+                if (b > 2) rest |= rc_decode_direct(&d, b - 2);
+                z = ((uint64_t)1 << (b - 1)) | rest;
+            }
             }
             int64_t res = unzigzag(z);
-            int64_t d = use_dod ? pd + res : res;
-            prev += d;
-            pd = d;
-            out[i] = (double)prev / POW10[k];
+            int64_t dd = res;
+            if (use_dod) {
+                int64_t pd = (i >= seed + (size_t)stride)
+                           ? q[i - stride] - q[i - stride * 2] : 0;
+                dd = pd + res;
+            }
+            q[i] = q[i - stride] + dd;
+            out[i] = (double)q[i] / POW10[k];
+            prev_buck = b;
         }
-        return (r.pos > inlen + 8) ? -1 : 0;
+        int bad = d.overflow;
+        free(q); free(m);
+        return bad ? -1 : 0;
     }
 
     /* XOR mode */
-    uint64_t prev = br_get(&r, 64);
+    uint64_t hi = rc_decode_direct(&d, 32), lo = rc_decode_direct(&d, 32);
+    uint64_t prev = (hi << 32) | lo;
     out[0] = bits_f64(prev);
     int prev_lead = -1, prev_trail = 0;
     for (size_t i = 1; i < n; i++) {
-        if (br_getbit(&r) == 0) { out[i] = bits_f64(prev); continue; }
+        if (d.overflow) { free(m); return -1; }
+        if (!rc_decode_bit(&d, &m->xzero[0])) { out[i] = bits_f64(prev); continue; }
         uint64_t x;
-        if (br_getbit(&r) == 0) {
-            if (prev_lead < 0) return -1;
-            x = br_get(&r, 64 - prev_lead - prev_trail) << prev_trail;
+        if (!rc_decode_bit(&d, &m->xsame[0])) {
+            if (prev_lead < 0) { free(m); return -1; }
+            int width = 64 - prev_lead - prev_trail;
+            uint64_t v = 0;
+            if (width > 32) v = (uint64_t)rc_decode_direct(&d, width - 32) << 32;
+            v |= rc_decode_direct(&d, width > 32 ? 32 : width);
+            x = v << prev_trail;
         } else {
-            int lead = (int)br_get(&r, 5);
-            int w6 = (int)br_get(&r, 6);
+            int lead = (int)rc_decode_tree(&d, m->xlead, 5);
+            int w6 = (int)rc_decode_tree(&d, m->xwidth, 6);
             int width = (w6 == 0) ? 64 : w6;
             int trail = 64 - lead - width;
-            if (trail < 0) return -1;
-            x = br_get(&r, width) << trail;
+            if (trail < 0) { free(m); return -1; }
+            uint64_t v = 0;
+            if (width > 32) v = (uint64_t)rc_decode_direct(&d, width - 32) << 32;
+            v |= rc_decode_direct(&d, width > 32 ? 32 : width);
+            x = v << trail;
             prev_lead = lead;
             prev_trail = trail;
         }
         prev ^= x;
         out[i] = bits_f64(prev);
     }
-    return (r.pos > inlen + 8) ? -1 : 0;
+    int bad = d.overflow;
+    free(m);
+    return bad ? -1 : 0;
 }

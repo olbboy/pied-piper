@@ -8,7 +8,7 @@ CLI `pp` nén/giải nén lossless, viết bằng C99 thuần (~2.100 dòng, kh�
 
 | Codec | Dữ liệu mục tiêu | Kỹ thuật |
 |---|---|---|
-| `ts` | Chuỗi float64 time-series (telemetry BESS/EMS/SCADA) | Decimal detection → scale int64 → delta hoặc delta-of-delta (chọn theo bit cost đo được) → zigzag → Huffman residual hoặc bucket varint (chọn theo cost); fallback XOR kiểu Gorilla cho dữ liệu không decimal |
+| `ts` | Chuỗi float64 time-series (telemetry BESS/EMS/SCADA) | Decimal detection → scale int64 → **dò stride cột** → delta hoặc delta-of-delta (chọn theo bit cost đo được) → zigzag → range coder thích ứng với cờ zero riêng và context theo residual trước; fallback XOR kiểu Gorilla cho dữ liệu không decimal |
 | `lz` | Byte tổng quát (text, binary) | LZSS hash-chain thích ứng, **optimal parsing** theo giá bit thật, rep-distance; token mã hóa bằng range coder nhị phân thích ứng với context kiểu LZMA (literal theo byte trước, length và distance qua cây 6 bit); fallback raw block cho dữ liệu không nén được |
 | `vid` | Video raw planar (Y4M hoặc raw YUV không header) | Mỗi frame chọn một trong ba chế độ theo bit cost đo được: dự đoán MED (LOCO-I/JPEG-LS), sai phân temporal, hoặc bù chuyển động 16×16; residual mã hóa bằng range coder nhị phân thích ứng qua 32 context, có zero-run |
 
@@ -35,12 +35,30 @@ Cái giá phải trả: không match xuyên block, nên dữ liệu có dư th�
 
 ### Telemetry (codec ts)
 
-| Corpus | Nguồn gốc | pp ratio | gzip | zstd -3 | pp MB/s | pp Weissman |
-|---|---|---:|---:|---:|---:|---:|
-| pv-power.f64 | synthetic, có nhãn mô hình | **10.02x** | 4.90x | 4.39x | 1524 | **6.55** |
-| battery-soc.f64 | synthetic | **60.44x** | 27.87x | 33.27x | 1343 | **4.95** |
-| grid-freq.f64 | synthetic | **20.29x** | 9.95x | 7.61x | 1283 | **5.03** |
-| noise-worstcase.f64 | synthetic, adversarial | 1.10x | 1.06x | 1.06x | 431 | 2.54 |
+| Corpus | Nguồn gốc | pp ratio | Huffman cũ | gzip | zstd -3 |
+|---|---|---:|---:|---:|---:|
+| sensor-resting.f64 | synthetic, cảm biến đứng yên | **2007.53x** | , | 545.55x | 867.40x |
+| battery-soc.f64 | synthetic | **147.24x** | 60.44x | 27.87x | 33.27x |
+| grid-freq.f64 | synthetic | 19.87x | **20.29x** | 9.95x | 7.61x |
+| scada-interleaved.f64 | synthetic, 4 cột xen kẽ | **17.61x** | , | 5.86x | 6.06x |
+| pv-power.f64 | synthetic, có nhãn mô hình | **10.44x** | 10.02x | 4.90x | 4.39x |
+| noise-worstcase.f64 | synthetic, adversarial | 1.14x | 1.10x | 1.06x | 1.06x |
+
+### Dò stride cột
+
+Telemetry thật hầu như luôn được xuất ra dạng nhiều cột xen kẽ theo hàng. Lấy hiệu với **mẫu ngay trước** khi đó là vô nghĩa, vì nó lấy dòng điện trừ điện áp. Encoder thử 10 stride và chọn theo bit cost đo được, rồi lấy hiệu với cùng cột ở hàng trước.
+
+Trên corpus 4 cột xen kẽ: **17.61x với stride tự dò, 3.48x nếu ép stride 1**. Gấp 5 lần, và không ảnh hưởng gì tới dữ liệu đơn cột (pv-power giữ nguyên 10.44x).
+
+Đáng chú ý là nó cũng vượt `xz -9` (9.88x) 78%, vì `xz` phải tự tìm ra chu kỳ 32 byte bằng khớp chuỗi trong khi codec biết thẳng cấu trúc.
+
+### Ba thứ đã thử và đo ra tệ hơn
+
+Ghi lại để khỏi làm lại. Cho mọi residual đi qua cây bucket trước: mất 2,5% trên grid-freq, vì cây bucket tính bảy quyết định nhị phân chỉ để nói "đây là số nhỏ". Bỏ cờ zero riêng, để zero đi qua cây 8 bit: mất 4% trên battery-soc. Dùng ước lượng entropy order-0 để chọn stride và bậc hiệu: **tệ hơn** (battery-soc 142.7x so với 147.2x), vì entropy không nhìn thấy thứ context model làm được với zero-run, nên nó định giá thấp đúng cái mode sinh ra zero-run.
+
+### Chỗ codec này còn thua bản Huffman
+
+`grid-freq` 19.87x so với 20.29x. Dữ liệu đó chỉ có 19 giá trị delta khác nhau, phân bố mượt và dừng. Bảng Huffman được khớp hai lượt vào đúng thống kê của block, còn mô hình thích ứng phải học online. 2% là giá của việc bỏ bảng, và nó đổi lấy 144% trên battery-soc.
 
 ### Dữ liệu tổng quát (codec lz)
 

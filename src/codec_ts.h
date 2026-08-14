@@ -1,4 +1,4 @@
-/* codec_ts.h — Phase 1: time-series float64 codec (Gorilla-style XOR).
+/* codec_ts.h — time-series float64 codec.
  * Each block is self-contained (no inter-block context) — the "middle-out"
  * property: compression AND decompression can start at any block boundary. */
 #ifndef PP_CODEC_TS_H
@@ -6,11 +6,41 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rangecoder.h"
 
-/* Worst case: INT+huffman all-escape = 15-bit code + 69-bit varint = 84 bits
- * per sample, plus 128-byte table + headers. 11 B/sample covers it. */
+/* Strides the encoder will try. Telemetry is frequently dumped with the columns
+ * interleaved, and differencing against the immediately previous sample is then
+ * meaningless: it subtracts voltage from temperature. Differencing against the
+ * same column one row back is what the data actually supports. */
+#define TS_NSTRIDE 10
+#define TS_MAXBUCK 65      /* magnitude buckets: 0, then 1..64 significant bits */
+#define TS_NCTX    16      /* context = previous bucket, capped */
+
+/* Almost every telemetry residual is small, so the common path codes the exact
+ * zigzagged value through one 8-bit tree and never touches the magnitude
+ * machinery. Routing everything through a bucket first was tried and lost 2.5%
+ * on a grid-frequency trace: a bucket tree charges seven binary decisions to
+ * say "this is a small number", which is most of what a small number costs.
+ *
+ * A zero gets its own flag ahead of that tree. A resting sensor emits nothing
+ * else, and walking eight tree levels to spell out "zero" cost 4% on a
+ * battery state-of-charge trace even with every level well adapted. */
+#define TS_ESCAPE 255
+
+typedef struct {
+    rc_prob_t zero[TS_NCTX];        /* residual is exactly zero */
+    rc_prob_t sym[TS_NCTX][256];    /* 8-bit tree; 255 escapes to the bucket path */
+    rc_prob_t buck[128];            /* 7-bit tree over the magnitude bucket */
+    rc_prob_t low[16];              /* the bit just under the leading one */
+    rc_prob_t xzero[2];             /* XOR mode: value repeated */
+    rc_prob_t xsame[2];             /* XOR mode: window reused */
+    rc_prob_t xlead[32];            /* XOR mode: leading-zero count */
+    rc_prob_t xwidth[64];           /* XOR mode: significant width */
+} ts_model_t;
+
+/* Worst case is the raw fallback: every sample verbatim plus a small header. */
 static inline size_t ts_max_comp_size(size_t nsamples) {
-    return 192 + nsamples * 11;
+    return 256 + nsamples * 9;
 }
 
 /* Encode n float64 samples. Returns compressed byte count, or 0 on overflow. */

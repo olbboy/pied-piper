@@ -108,6 +108,44 @@ def gen_real_general():
     return made
 
 
+def gen_interleaved():
+    """Four columns written row-major, the shape a SCADA or historian export
+    takes. Differencing against the previous SAMPLE subtracts current from
+    voltage; only differencing against the same column one row back means
+    anything, which is what the codec's stride search has to find."""
+    rng = random.Random(105)
+    rows = 250_000
+    v, a, t, soc = 400.0, 12.0, 31.0, 78.0
+    out = []
+    for _ in range(rows):
+        v += rng.gauss(0, 0.05); a += rng.gauss(0, 0.02)
+        t += rng.gauss(0, 0.01); soc += rng.gauss(0, 0.002)
+        out += [round(v, 2), round(a, 2), round(t, 1), round(soc, 3)]
+    path = os.path.join(OUT, "scada-interleaved.f64")
+    with open(path, "wb") as f:
+        f.write(struct.pack("<%dd" % len(out), *out))
+    return path
+
+
+def gen_resting():
+    """A sensor that mostly does not move: hours of an identical reading broken
+    by occasional steps. The residual is a long run of zeros, which is where an
+    adaptive coder pulls away from a Huffman one that must spend a whole bit on
+    every symbol."""
+    rng = random.Random(106)
+    out = []
+    v = 24.0
+    while len(out) < 1_000_000:
+        hold = rng.randint(50, 4000)
+        out += [round(v, 2)] * hold
+        v += rng.choice([-0.05, -0.01, 0.01, 0.05, 0.1])
+    out = out[:1_000_000]
+    path = os.path.join(OUT, "sensor-resting.f64")
+    with open(path, "wb") as f:
+        f.write(struct.pack("<%dd" % len(out), *out))
+    return path
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     manifest = {}
@@ -120,6 +158,18 @@ def main():
          "Grid frequency: AR(1) mean-reverting around 50 Hz, quantized 0.001 Hz, seed 103"),
         (gen_noise_worstcase(), "synthetic",
          "Uniform full-precision floats — adversarial incompressible bound, seed 104"),
+    ]:
+        manifest[os.path.basename(path)] = {
+            "origin": origin, "model": model,
+            "bytes": os.path.getsize(path), "codec": "ts",
+        }
+    for path, origin, model in [
+        (gen_interleaved(), "synthetic",
+         "Four sensor columns interleaved row-major (voltage, current, temp, SoC) "
+         "as a SCADA dump would write them, quantized, seed 105"),
+        (gen_resting(), "synthetic",
+         "Sensor mostly at rest: long constant stretches with occasional steps, "
+         "quantized 0.01, seed 106"),
     ]:
         manifest[os.path.basename(path)] = {
             "origin": origin, "model": model,
