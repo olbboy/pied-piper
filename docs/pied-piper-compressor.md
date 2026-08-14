@@ -4,13 +4,13 @@ Vị trí: `tools/pied-piper/`. Build `make`, test `make test`, test file nặng
 
 ## Sản phẩm là gì
 
-CLI `pp` nén/giải nén lossless, viết bằng C99 thuần (~1.400 dòng, không phụ thuộc thư viện ngoài), hai codec:
+CLI `pp` nén/giải nén lossless, viết bằng C99 thuần (~2.100 dòng, không phụ thuộc thư viện ngoài), ba codec:
 
 | Codec | Dữ liệu mục tiêu | Kỹ thuật |
 |---|---|---|
 | `ts` | Chuỗi float64 time-series (telemetry BESS/EMS/SCADA) | Decimal detection → scale int64 → delta hoặc delta-of-delta (chọn theo bit cost đo được) → zigzag → Huffman residual hoặc bucket varint (chọn theo cost); fallback XOR kiểu Gorilla cho dữ liệu không decimal |
 | `lz` | Byte tổng quát (text, binary) | LZSS hash-chain thích ứng + mã hóa entropy cả length lẫn distance kiểu deflate (length 4–65538, distance tới 4M, hai bảng canonical Huffman/block); fallback raw block cho dữ liệu không nén được |
-| `vid` | Video raw planar (Y4M hoặc raw YUV không header) | Mỗi frame chọn một trong ba chế độ theo bit cost đo được: dự đoán MED (LOCO-I/JPEG-LS), sai phân temporal, hoặc bù chuyển động 16×16; residual mã hóa qua 8 context với zero-run |
+| `vid` | Video raw planar (Y4M hoặc raw YUV không header) | Mỗi frame chọn một trong ba chế độ theo bit cost đo được: dự đoán MED (LOCO-I/JPEG-LS), sai phân temporal, hoặc bù chuyển động 16×16; residual mã hóa bằng range coder nhị phân thích ứng qua 32 context, có zero-run |
 
 ## Hai điều "middle-out" mua được, và cái giá của nó
 
@@ -49,37 +49,55 @@ Cái giá phải trả: không match xuyên block, nên dữ liệu có dư th�
 | reports-text.dat | thật (repo này), markdown | **4.20x** | 3.14x | 3.98x | 1.36 |
 | sqlite-db.dat | thật (repo này), binary | **4.18x** | 3.89x | 4.28x | 0.95 |
 
-## Video: codec `vid` với spatial predictor
+## Video: codec `vid`
 
 Chạy `make demo-video` để tái lập. So với FFV1 và x264-lossless, tức những công cụ người ta thực sự dùng cho video raw:
 
 | Nội dung (640×480 yuv420p, 5s) | pp -k vid | pp -k lz | FFV1 | x264 -qp 0 |
 |---|---:|---:|---:|---:|
-| Cảnh tĩnh, vùng chuyển động nhỏ | **319.10x** | 294.95x | 126.10x | 320.96x |
-| Chi tiết dày kiểu ảnh chụp | 3.23x | 2.58x | **3.64x** | **5.32x** |
-| Chi tiết + nhiễu cảm biến | 1.48x | 1.31x | **1.54x** | 1.53x |
+| Cảnh tĩnh, vùng chuyển động nhỏ | 246.10x | 294.95x | 126.10x | **320.96x** |
+| Chi tiết dày kiểu ảnh chụp | **4.15x** | 2.58x | 3.64x | **5.32x** |
+| Chi tiết + nhiễu cảm biến | 1.49x | 1.31x | **1.54x** | 1.53x |
 | MP4 H.264 đã nén | không áp dụng | 1.00x | không áp dụng | không áp dụng |
 
-Vị trí trung thực: ngang x264 và hơn FFV1 khoảng 2.5 lần trên cảnh tĩnh, thua FFV1 khoảng 10% trên ảnh chụp và 4% trên nhiễu, nhưng chạy nhanh hơn (0.11–0.14s so với 0.20–0.21s của FFV1). Để lưu trữ phim ảnh chụp thì FFV1 và x264 vẫn là lựa chọn đúng. `pp` có chỗ đứng khi khung hình phẳng hoặc tĩnh, hoặc khi cần thông lượng song song và truy cập ngẫu nhiên vào giữa file.
+Vị trí trung thực: hơn FFV1 gần 2 lần trên cảnh tĩnh và 14% trên ảnh chụp, thua 3% trên nhiễu, chạy nhanh hơn ở mọi lớp. x264 vẫn dẫn trên mọi lớp nội dung.
+
+Trên nội dung tổng hợp cực phẳng, `-k lz` có thể thắng `-k vid` vì nó tìm được chuỗi byte lặp y hệt giữa các frame mà predictor không thấy (cảnh tĩnh 294.95x so với 246.10x). Nếu nội dung là màn hình tĩnh hoặc render tổng hợp, hãy thử cả hai và giữ bên nhỏ hơn.
+
+### Trên footage thật 1080p60
+
+30 giây gameplay LCK 2026 giải ra raw (5,21 GB, 1799 frame 1920x1080 yuv420p):
+
+| Công cụ | Kết quả | Tỷ lệ | Thời gian |
+|---|---:|---:|---:|
+| x264 -qp 0 | 204.489.322 B | **27.36x** | 6.3s |
+| **pp -k vid** | **396.503.501 B** | **14.11x** | 10.6s |
+| FFV1 -level 3 | 774.771.832 B | 7.22x | 3.5s |
+| zstd -3 -T18 | 1.629.567.277 B | 3.43x | 1.0s |
+
+pp vượt FFV1 **95%**. x264 vẫn hơn pp 1,9 lần. RSS 466 MB trên file 5,21 GB, round-trip khớp từng bit.
+
+**Con số 14,11x bị thổi lên** vì nguồn đã qua nén lossy rồi giải ra: encoder H.264 ở 4,33 Mbps đã xóa phần lớn nhiễu tần số cao nên frame giải ra dễ dự đoán hơn raw camera thật nhiều. Đối chiếu với corpus có nhiễu cảm biến, pp chỉ đạt 1,49x. Cũng nên nhớ nén lossless đoạn này cho 378 MB trong khi chính nó ở dạng H.264 chỉ 11,0 MB, tức lớn hơn 34 lần. Lossless là để lưu trữ và làm trung gian sản xuất, không phải để phân phối.
 
 ### Codec làm gì
 
-Mỗi frame chọn một trong hai chế độ theo bit cost đo được. **SPATIAL** dùng predictor MED của JPEG-LS và FFV1: lấy `a` trái, `b` trên, `c` chéo trên-trái, nếu `c ≥ max(a,b)` thì đoán `min(a,b)`, nếu `c ≤ min(a,b)` thì đoán `max(a,b)`, còn lại đoán `a+b-c`. **TEMPORAL** lấy sai phân với frame trước **trong cùng block**, không bao giờ vượt ranh giới block, nên tính độc lập của block được giữ nguyên. **MOTION** chia frame thành macroblock 16×16, mỗi block tìm vector chuyển động riêng trong frame trước (tầm ±16 pixel, log search từ vector của block trái và trên), rồi lấy sai phân theo vector đó. Sai phân temporal chỉ đúng khi cảnh đứng yên; lia máy hoặc vật thể di chuyển làm nó vô dụng, và đó là phần lớn khoảng cách với x264. Trên footage thật, thêm MOTION đưa tỷ lệ từ 11.64x lên 13.53x.
+Mỗi frame chọn một trong ba chế độ theo bit cost đo được. **SPATIAL** dùng predictor MED của JPEG-LS và FFV1: lấy `a` trái, `b` trên, `c` chéo trên-trái, nếu `c ≥ max(a,b)` thì đoán `min(a,b)`, nếu `c ≤ min(a,b)` thì đoán `max(a,b)`, còn lại đoán `a+b-c`. **TEMPORAL** lấy sai phân với frame trước **trong cùng block**, không bao giờ vượt ranh giới block, nên tính độc lập của block được giữ nguyên. **MOTION** chia frame thành macroblock 16×16, mỗi block tìm vector riêng trong frame trước (tầm ±16 pixel, log search khởi từ vector của block trái và trên), rồi lấy sai phân theo vector đó.
 
-Vector được mã hóa bằng hiệu với block bên trái rồi zigzag qua một bảng Huffman 256 ký hiệu dùng chung. Các block cạnh nhau trong footage thật di chuyển cùng hướng nên hiệu đó dồn hết về 0. Chroma dùng chung vector, chia đôi trên trục nào bị subsample.
+Sai phân temporal chỉ đúng khi cảnh đứng yên; lia máy hoặc vật thể di chuyển làm nó vô dụng. Trên footage thật, thêm MOTION đưa tỷ lệ từ 11.64x lên 13.53x. Vector mã hóa bằng hiệu với block bên trái rồi zigzag, vì block cạnh nhau di chuyển cùng hướng nên hiệu dồn hết về 0. Chroma dùng chung vector, chia đôi trên trục nào bị subsample.
 
 Quyết định chế độ dựa trên **ước lượng entropy thật** của từng ứng viên: entropy order-0 của các literal cộng chi phí zero-run, chứ không phải tổng độ lớn residual. Khác biệt này quan trọng: dùng tổng độ lớn, bộ chọn lấy MOTION trên nội dung phẳng và gradient nơi kết quả mã hóa thực tế lại tệ hơn. Tìm kiếm chuyển động là bước đắt nhất nên nó bị bỏ qua khi frame đã mã hóa rẻ sẵn.
 
-Residual sau đó được mã hóa qua **8 context**, mỗi context một bảng Huffman riêng. Context tính từ hai residual láng giềng đã mã hóa chứ không phải từ pixel. Đo trên nội dung chi tiết dày: không context tốn 2.20 bit/pixel, context từ pixel còn 1.55, context từ residual còn 1.58. Chênh lệch 0.03 bit là cái giá rẻ để decoder chọn được bảng chỉ từ dữ liệu nó đã giải mã, không cần đan xen việc dựng lại pixel.
+Residual mã hóa bằng **range coder nhị phân thích ứng** kiểu LZMA, xác suất 11 bit. Hai lý do thay canonical Huffman. Một ký hiệu Huffman tốn tối thiểu một bit trọn vẹn, mà trên video đã dự đoán thì phân bố nhọn đến mức sàn đó là tổn thất chính. Và mô hình thích ứng **không cần truyền bảng nào cả**, trong khi bảng độ dài mã trước đây tốn vài trăm byte mỗi block.
 
-**Zero-run** là chi tiết riêng biệt nhưng quan trọng: một ký hiệu Huffman tốn tối thiểu 1 bit, nên nếu không có mã run thì một frame tĩnh vẫn tốn 1 bit/pixel, tức 57 KB cho mỗi frame 640×480 dù nó rỗng hoàn toàn.
+Điều đó mở ra thứ quan trọng hơn: **context trở nên gần như miễn phí**. Với Huffman, mỗi context là một bảng phải truyền nên số context hữu ích bị chặn ở 8. Giờ lưới context là **32**, gồm 16 mức hoạt độ nhân với luma/chroma. Hoạt độ tính từ hai residual láng giềng đã mã hóa, không phải từ pixel. Đo trên chi tiết dày: không context 2.20 bit/pixel, context từ pixel 1.55, context từ residual 1.58. Chênh 0.03 bit là giá rẻ để decoder chọn mô hình chỉ từ dữ liệu đã giải mã, không phải đan xen dựng lại pixel.
 
-Cuối cùng, **mỗi block còn được nén thử bằng `lz` và bên nào nhỏ hơn thì thắng**, ghi trong byte type của block. Dự đoán và so khớp giỏi hai thứ trái ngược nhau, và vì block vốn đã độc lập nên lựa chọn có thể làm theo từng block mà không tốn gì lúc giải nén. Kết quả trên cảnh tĩnh (319x) cao hơn cả hai codec chạy riêng (295x và 225x) chính vì các block chọn khác nhau.
+Hai thứ đã thử và **không** hiệu quả, ghi lại để khỏi làm lại: thêm chiều thứ ba là chế độ frame (96 context) cho 14.105x so với 14.112x, vì quá nhiều context làm loãng thống kê; và zigzag residual trước khi vào cây bit tệ hơn 0,1%, vì mỗi nút của cây thích ứng tự học ngưỡng của nó, không cần ký hiệu được sắp sẵn theo độ lớn.
 
-Ứng viên `lz` chỉ được cấp bộ đệm khi block đúng một frame, tức khi temporal không khả dụng, và chỉ chạy khi bản dự đoán đã nhỏ hơn 1/64 đầu vào. Lý do: trên video nhiều frame, temporal đã thay thế hoàn toàn vai trò của `lz`. Đo trên 5,21 GB footage thật, tắt hẳn ứng viên đó cho kích thước giống hệt (chênh 0,005%) nhưng nhanh hơn 28 lần và tốn RAM ít hơn 3 lần.
+Zero-run vẫn cần dù đã có range coder: một residual 0 với xác suất 0,9 tốn 0,15 bit, nhân với 3,1 triệu pixel của một frame tĩnh vẫn ra 58 KB. Mã run biến nó thành vài token.
+
+Mỗi block còn được nén thử bằng `lz` và bên nào nhỏ hơn thì thắng, ghi trong byte type của block. Ứng viên `lz` chỉ được cấp bộ đệm khi block đúng một frame, tức khi temporal không khả dụng, và chỉ chạy khi bản dự đoán đã nhỏ hơn 1/64 đầu vào. Lý do: trên video nhiều frame, temporal đã thay thế hoàn toàn vai trò của `lz`. Đo trên 5,21 GB footage thật, tắt hẳn ứng viên đó cho kích thước giống hệt (chênh 0,005%) nhưng nhanh hơn 28 lần và tốn RAM ít hơn 3 lần.
 
 Kích thước block tính theo **số frame** (mặc định 10), không theo byte. Bản đầu đặt ngưỡng 2 MB nên ở 1080p (frame 3,1 MB) mỗi block chỉ chứa một frame và temporal bị vô hiệu hóa hoàn toàn; lỗi này chỉ lộ ra khi test trên video thật độ phân giải thật. Ngân sách RAM cho wave giới hạn 768 MB, khi vượt thì giảm số block chạy song song chứ không rút ngắn GOP, vì throughput là thứ rẻ hơn để đánh đổi.
-
 ### Cơ chế, đo trên frame đầu mỗi clip
 
 | Nội dung | Match TB của LZ | bit/pixel nếu dùng LZ | bit/pixel nếu dùng dự đoán |
@@ -107,12 +125,15 @@ Header Y4M và các marker `FRAME\n` được lưu trong meta section của cont
 tools/pied-piper/
 ├── Makefile                      # make / test / test-heavy / corpus / demo
 ├── src/
-│   ├── pp_main.c      # CLI, container PPMO v1, wave streaming, CRC combine
+│   ├── pp_main.c      # CLI, container PPMO v2, wave streaming, CRC combine
 │   ├── bitio.h        # bit reader/writer MSB-first
 │   ├── crc32.h        # CRC-32 slice-by-8 + crc32_combine
-│   ├── huffman.h      # canonical Huffman dùng chung (length-limited 15 bit)
+│   ├── huffman.h      # canonical Huffman dùng chung (ts và lz)
+│   ├── rangecoder.h   # range coder nhị phân thích ứng kiểu LZMA (vid)
+│   ├── y4m.h          # parse header Y4M và geometry raw
 │   ├── codec_ts.{h,c} # codec time-series (INT mode + XOR fallback)
-│   └── codec_lz.{h,c} # codec LZSS + length/distance entropy coding
+│   ├── codec_lz.{h,c} # codec LZSS + length/distance entropy coding
+│   └── codec_vid.{h,c}# codec video: MED/temporal/motion + context + range coder
 ├── tests/
 │   ├── test-roundtrip.sh   # 23 test: edge case, mọi chroma, corruption sweep
 │   └── test-heavy.sh       # 4GB round-trip + trần RSS
@@ -124,7 +145,7 @@ tools/pied-piper/
     └── demo.sh             # demo một lệnh
 ```
 
-## Định dạng container PPMO v1
+## Định dạng container PPMO v2
 
 Header 32 byte (magic, version, codec, orig_size, crc32, block_bytes, nblocks, tail_len) + `u32 meta_len` và meta bytes (rỗng với ts/lz, chứa geometry và header Y4M với vid) + bảng `u32 comp_size[nblocks]` + payload các block + tail raw (phần dư <8 byte của ts). Bảng size chính là chỉ mục random-access. Khi nén streaming, bảng được ghi placeholder rồi patch bằng `fseek` ngược, nên định dạng trên đĩa không đổi.
 
@@ -134,4 +155,4 @@ Round-trip luôn bit-exact, và CRC32 của toàn stream được kiểm trướ
 
 ## Lộ trình tiếp theo (chưa làm, tránh YAGNI)
 
-Range coder thay Huffman cho `vid` (Huffman chặn dưới ở 1 bit/ký hiệu, đây là phần lớn khoảng cách còn lại với FFV1) · lazy matching cho lz · cột timestamp int64 riêng cho ts · bindings Python · fuzzing (afl/libFuzzer) bắt buộc trước khi nhận input không tin cậy.
+Bù chuyển động nửa pixel cho `vid` (thường cho 5 đến 10%, đổi lại phải nội suy) · lazy matching cho lz · cột timestamp int64 riêng cho ts · bindings Python · fuzzing (afl/libFuzzer) bắt buộc trước khi nhận input không tin cậy.

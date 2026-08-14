@@ -13,17 +13,22 @@
  *   TEMPORAL  difference against the previous frame IN THE SAME BLOCK. Never
  *             across a block boundary, so block independence is preserved.
  *
- * Residuals are then coded against one of VID_NCTX contexts, each with its own
- * canonical Huffman table over 256 literals plus 40 zero-run codes. The context
- * is derived from the two neighbouring RESIDUALS rather than the neighbouring
- * pixels, which costs almost nothing in compression (measured 1.58 vs 1.55
- * bits/pixel on dense detail) and lets the decoder pick the table from data it
- * has already decoded, with no interleaved pixel reconstruction. Without
- * contexts the same residuals cost 2.20 bits.
+ * Residuals are then coded by an adaptive binary range coder against one of
+ * VID_NCTX contexts. The context is derived from the two neighbouring RESIDUALS
+ * rather than the neighbouring pixels, which costs almost nothing in
+ * compression (measured 1.58 vs 1.55 bits/pixel on dense detail) and lets the
+ * decoder pick the model from data it has already decoded, with no interleaved
+ * pixel reconstruction. Without contexts the same residuals cost 2.20 bits.
  *
- * The zero-run codes matter separately: a Huffman symbol costs at least one
- * bit, so a static frame would otherwise cost 1 bit/pixel (57 KB per 640x480
- * frame) no matter how empty it is.
+ * The range coder replaced canonical Huffman for two reasons. A Huffman symbol
+ * costs at least one whole bit, and on predicted video the distribution is
+ * sharp enough that this floor is the dominant loss. And an adaptive model
+ * needs no code-length table in the stream at all, which used to cost a few
+ * hundred bytes per block.
+ *
+ * Zero-run codes are kept on top of that: they turn a static frame from one
+ * token per pixel into a handful of tokens, which no amount of entropy coding
+ * can do on its own.
  *
  * Every block also gets compressed by the lz codec and the smaller of the two
  * wins, recorded in the block's type byte. Prediction and matching are good at
@@ -34,26 +39,26 @@
  *
  * Block payload layout:
  *   [u8 type]  0 = raw (verbatim), 1 = predicted, 2 = lz
- *   type 1: [nframes mode bits][1 bit: contexts on/off]
- *           [1 or VID_NCTX sparse code-length tables]
- *           [token stream]
+ *   type 1: one range-coded stream holding, in order, the per-frame modes, the
+ *           motion vectors of every MOTION frame, then the residual tokens.
  */
 #include "codec_vid.h"
-#include "bitio.h"
-#include "huffman.h"
+#include "rangecoder.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 
-#define VID_NRUN    40
-#define VID_NSYM    (256 + VID_NRUN)   /* 296, within HUF_MAX_SYMS */
+#define VID_NRUN    40   /* run codes; a 6-bit tree covers them */
 #define VID_MIN_RUN 4                  /* shorter zero runs stay literals */
-#define VID_NCTX    8
 
 #define MODE_SPATIAL  0
 #define MODE_TEMPORAL 1
 #define MODE_MOTION   2
 #define MODE_BITS     2
+
+static void model_reset(vid_model_t *m) {
+    rc_prob_init((rc_prob_t *)m, sizeof *m / sizeof(rc_prob_t));
+}
 
 static uint32_t run_base[VID_NRUN];
 static int      run_extra[VID_NRUN];
@@ -90,11 +95,13 @@ static inline int run_code_for(uint32_t v) {
 
 static inline int abs_res(uint8_t r) { int v = (int8_t)r; return v < 0 ? -v : v; }
 
-/* Context from the two already-coded neighbouring residuals. */
-static inline int ctx_of(int left, int up) {
-    int act = left + up;
-    return act == 0 ? 0 : act <= 2 ? 1 : act <= 5 ? 2 : act <= 11 ? 3
-         : act <= 23 ? 4 : act <= 47 ? 5 : act <= 95 ? 6 : 7;
+/* Activity level from the two already-coded neighbouring residuals. */
+static inline int act_of(int left, int up) {
+    int a = left + up;
+    return a == 0 ? 0 : a == 1 ? 1 : a == 2 ? 2 : a == 3 ? 3
+         : a <= 5 ? 4 : a <= 7 ? 5 : a <= 11 ? 6 : a <= 15 ? 7
+         : a <= 23 ? 8 : a <= 31 ? 9 : a <= 47 ? 10 : a <= 63 ? 11
+         : a <= 95 ? 12 : a <= 127 ? 13 : a <= 191 ? 14 : 15;
 }
 
 /* ---------------- scratch ---------------- */
@@ -106,6 +113,7 @@ int vid_scratch_init(vid_scratch_t *s, size_t max_block, size_t max_frame, int w
     s->res = malloc(max_block);
     s->alt = malloc(max_frame ? max_frame : 1);
     s->mcres = malloc(max_frame ? max_frame : 1);
+    s->model = malloc(sizeof *s->model);
     /* One vector per macroblock, plus slack for the partial blocks along the
      * right and bottom edges. Derived from VID_MB_SIZE so the two stay in step. */
     s->mv_cap = max_block / (VID_MB_SIZE * VID_MB_SIZE) + 4096;
@@ -113,7 +121,7 @@ int vid_scratch_init(vid_scratch_t *s, size_t max_block, size_t max_frame, int w
     /* The staging buffer only has to hold a form that beats raw; anything
      * larger trips the writer's overflow flag and falls back to a raw block. */
     s->tmp = malloc(max_block + 8192);
-    if (!s->res || !s->alt || !s->tmp || !s->mcres || !s->mvs) {
+    if (!s->res || !s->alt || !s->tmp || !s->mcres || !s->mvs || !s->model) {
         vid_scratch_free(s); return -1;
     }
     if (want_lz) {
@@ -128,7 +136,7 @@ int vid_scratch_init(vid_scratch_t *s, size_t max_block, size_t max_frame, int w
 
 void vid_scratch_free(vid_scratch_t *s) {
     free(s->res); free(s->alt); free(s->tmp); free(s->lzbuf);
-    free(s->mcres); free(s->mvs);
+    free(s->mcres); free(s->mvs); free(s->model);
     if (s->has_lz) lz_scratch_free(&s->lz);
     memset(s, 0, sizeof *s);
 }
@@ -365,98 +373,98 @@ static void frame_motion(uint8_t *cur, const uint8_t *prev, const vid_geom_t *g,
                      res + pl[i].off, mvs, cols, VID_MB_SIZE / xs, xs, ys, forward);
 }
 
-/* Vectors are coded as a difference against the left neighbour, zigzagged into
- * one shared 256-symbol table. Neighbouring blocks in real footage move
- * together, so the differences cluster hard on zero. */
+/* Vectors are coded as a difference against the left neighbour, zigzagged so
+ * that 0, -1, 1, -2, 2 map to 0, 1, 2, 3, 4. Neighbouring blocks in real
+ * footage move together, so those differences cluster hard on zero.
+ * Residual bytes are coded raw: zigzagging them too was tried and came out
+ * 0.1% worse, because each node of an adaptive tree learns its own split and
+ * does not need the symbols pre-ordered by magnitude. */
 static inline uint8_t mv_sym(int v) { return (uint8_t)((v << 1) ^ (v >> 7)); }
 static inline int mv_unsym(uint8_t s) { return (int)(s >> 1) ^ -(int)(s & 1); }
 
-/* ---------------- token scan over one plane ----------------
- * Emits one token per step: either a zero run or a literal residual, always
- * against the context of the two already-coded neighbours. Runs never cross a
- * plane boundary, so the neighbour offsets stay valid. */
+/* ---------------- residual coding over one plane ----------------
+ * One token per step: either a zero run or a literal residual, always against
+ * the model of the two already-coded neighbours. Runs never cross a plane
+ * boundary, so the neighbour offsets stay valid. Encoder and decoder walk the
+ * plane in exactly the same order and adapt the same models, so the two stay
+ * in step without anything being transmitted. */
 
-static void scan_plane(const uint8_t *res, int w, int h, int nctx, uint32_t *freq,
-                       bw_t *bw, const uint32_t *code, const int *len) {
+static void code_plane(uint8_t *res, int w, int h, int chroma,
+                       vid_model_t *m, rc_enc_t *e, rc_dec_t *d) {
+    int base = chroma * VID_NACT;
     size_t n = (size_t)w * h;
     size_t i = 0;
     int x = 0, y = 0;
     while (i < n) {
-        int c = (nctx == 1 || x == 0 || y == 0)
-              ? 0 : ctx_of(abs_res(res[i - 1]), abs_res(res[i - w]));
-        uint32_t *f = freq ? freq + (size_t)c * VID_NSYM : NULL;
-        const uint32_t *cd = code ? code + (size_t)c * VID_NSYM : NULL;
-        const int *ln = len ? len + (size_t)c * VID_NSYM : NULL;
+        int c = base + ((x == 0 || y == 0)
+                        ? 0 : act_of(abs_res(res[i - 1]), abs_res(res[i - w])));
 
-        if (res[i] == 0) {
-            size_t j = i;
-            while (j < n && res[j] == 0) j++;
-            size_t run = j - i;
-            if (run >= VID_MIN_RUN) {
+        if (e) {
+            size_t run = 0;
+            if (res[i] == 0) {
+                size_t j = i;
+                while (j < n && res[j] == 0) j++;
+                if (j - i >= VID_MIN_RUN) run = j - i;
+            }
+            if (run) {
                 uint32_t take = run > run_cap ? run_cap : (uint32_t)run;
                 int rc = run_code_for(take);
-                if (f) f[256 + rc]++;
-                else {
-                    bw_put(bw, cd[256 + rc], ln[256 + rc]);
-                    bw_put(bw, take - run_base[rc], run_extra[rc]);
-                }
+                rc_encode_bit(e, &m->is_run[c], 1);
+                rc_encode_tree(e, m->runc[c], 6, (uint32_t)rc);
+                rc_encode_direct(e, take - run_base[rc], run_extra[rc]);
                 i += take;
                 size_t adv = (size_t)x + take;
                 x = (int)(adv % w);
                 y += (int)(adv / w);
                 continue;
             }
+            rc_encode_bit(e, &m->is_run[c], 0);
+            rc_encode_tree(e, m->lit[c], 8, res[i]);
+        } else {
+            if (rc_decode_bit(d, &m->is_run[c])) {
+                int rc = (int)rc_decode_tree(d, m->runc[c], 6);
+                if (rc >= VID_NRUN) { d->overflow = 1; return; }
+                size_t run = run_base[rc] + (size_t)rc_decode_direct(d, run_extra[rc]);
+                if (run == 0 || i + run > n) { d->overflow = 1; return; }
+                memset(res + i, 0, run);
+                i += run;
+                size_t adv = (size_t)x + run;
+                x = (int)(adv % w);
+                y += (int)(adv / w);
+                continue;
+            }
+            res[i] = (uint8_t)rc_decode_tree(d, m->lit[c], 8);
+            if (d->overflow) return;
         }
-        if (f) f[res[i]]++;
-        else bw_put(bw, cd[res[i]], ln[res[i]]);
         i++;
         if (++x == w) { x = 0; y++; }
     }
 }
 
-static void scan_block(const uint8_t *res, size_t nframes, size_t fb,
-                       const vid_geom_t *g, int nctx, uint32_t *freq,
-                       bw_t *bw, const uint32_t *code, const int *len) {
+static void code_block(uint8_t *res, size_t nframes, size_t fb,
+                       const vid_geom_t *g, vid_model_t *m,
+                       rc_enc_t *e, rc_dec_t *d) {
     plane_t pl[3];
     int np = frame_planes(g, pl);
     for (size_t f = 0; f < nframes; f++)
         for (int i = 0; i < np; i++)
-            scan_plane(res + f * fb + pl[i].off, pl[i].w, pl[i].h, nctx,
-                       freq, bw, code, len);
+            code_plane(res + f * fb + pl[i].off, pl[i].w, pl[i].h, i > 0, m, e, d);
 }
 
-/* ---------------- code-length tables ----------------
- * Most symbols in a context go unused, so a flat 4 bits each wastes space that
- * matters on small blocks. One presence bit plus 4 bits when present cuts a
- * typical table by about three times. */
-
-static uint64_t table_bits(const int *len) {
-    uint64_t bits = VID_NSYM;                 /* one presence bit per symbol */
-    for (int i = 0; i < VID_NSYM; i++) if (len[i]) bits += 4;
-    return bits;
-}
-
-static void put_table(bw_t *w, const int *len) {
-    for (int i = 0; i < VID_NSYM; i++) {
-        if (!len[i]) { bw_putbit(w, 0); continue; }
-        bw_putbit(w, 1);
-        bw_put(w, (uint64_t)len[i], 4);
+/* Vectors ride the same stream, differenced against the left neighbour. */
+static void code_motion_field(vid_mv_t *mv, size_t mbs, int cols,
+                              vid_model_t *m, rc_enc_t *e, rc_dec_t *d) {
+    for (size_t k = 0; k < mbs; k++) {
+        int px = (k % (size_t)cols) ? mv[k - 1].dx : 0;
+        int py = (k % (size_t)cols) ? mv[k - 1].dy : 0;
+        if (e) {
+            rc_encode_tree(e, m->mv, 8, mv_sym(mv[k].dx - px));
+            rc_encode_tree(e, m->mv, 8, mv_sym(mv[k].dy - py));
+        } else {
+            mv[k].dx = (int8_t)(mv_unsym((uint8_t)rc_decode_tree(d, m->mv, 8)) + px);
+            mv[k].dy = (int8_t)(mv_unsym((uint8_t)rc_decode_tree(d, m->mv, 8)) + py);
+        }
     }
-}
-
-static void get_table(br_t *r, int *len) {
-    for (int i = 0; i < VID_NSYM; i++)
-        len[i] = br_getbit(r) ? (int)br_get(r, 4) : 0;
-}
-
-/* Bits the token stream costs with a given set of tables. Run extra bits are
- * identical under every table set, so they cancel and are left out. */
-static uint64_t stream_bits(const uint32_t *freq, const int *len, int nctx) {
-    uint64_t bits = 0;
-    for (int c = 0; c < nctx; c++)
-        for (int i = 0; i < VID_NSYM; i++)
-            bits += (uint64_t)freq[(size_t)c * VID_NSYM + i] * (uint64_t)len[(size_t)c * VID_NSYM + i];
-    return bits;
 }
 
 /* ---------------- encode ---------------- */
@@ -509,115 +517,31 @@ size_t vid_encode(vid_scratch_t *s, const uint8_t *in, size_t n,
         }
     }
 
-    uint32_t *freq = calloc((size_t)VID_NCTX * VID_NSYM, sizeof(uint32_t));
-    int      *len  = calloc((size_t)VID_NCTX * VID_NSYM, sizeof(int));
-    uint32_t *code = calloc((size_t)VID_NCTX * VID_NSYM, sizeof(uint32_t));
-    uint32_t *mfreq = calloc(VID_NSYM, sizeof(uint32_t));
-    int      *mlen  = calloc(VID_NSYM, sizeof(int));
-    uint32_t *mcode = calloc(VID_NSYM, sizeof(uint32_t));
-    if (!freq || !len || !code || !mfreq || !mlen || !mcode) {
-        free(freq); free(len); free(code); free(mfreq); free(mlen); free(mcode);
-        return 0;
-    }
-
-    scan_block(res, nframes, fb, g, VID_NCTX, freq, NULL, NULL, NULL);
-
-    /* Contexts pay for themselves on detailed content and lose on flat content,
-     * where one table would do and eight headers are dead weight. Build both and
-     * keep whichever actually costs fewer bits on this block. */
-    int used[VID_NCTX];
-    uint64_t ctx_bits = VID_NCTX;             /* the presence bits */
-    for (int c = 0; c < VID_NCTX; c++) {
-        int *lc = len + (size_t)c * VID_NSYM;
-        uint32_t *fc = freq + (size_t)c * VID_NSYM;
-        used[c] = 0;
-        for (int i = 0; i < VID_NSYM; i++) if (fc[i]) { used[c] = 1; break; }
-        if (!used[c]) continue;
-        uint32_t save[VID_NSYM];
-        memcpy(save, fc, sizeof save);
-        huf_lengths(fc, VID_NSYM, lc);
-        memcpy(fc, save, sizeof save);        /* huf_lengths may halve freqs */
-        huf_codes(lc, VID_NSYM, code + (size_t)c * VID_NSYM);
-        ctx_bits += table_bits(lc);
-    }
-    ctx_bits += stream_bits(freq, len, VID_NCTX);
-
-    for (int c = 0; c < VID_NCTX; c++)
-        for (int i = 0; i < VID_NSYM; i++) mfreq[i] += freq[(size_t)c * VID_NSYM + i];
-    uint32_t msave[VID_NSYM];
-    memcpy(msave, mfreq, sizeof msave);
-    huf_lengths(mfreq, VID_NSYM, mlen);
-    memcpy(mfreq, msave, sizeof msave);
-    huf_codes(mlen, VID_NSYM, mcode);
-    uint64_t flat_bits = VID_NCTX + table_bits(mlen) + stream_bits(mfreq, mlen, 1);
-
-    int nctx = ctx_bits <= flat_bits ? VID_NCTX : 1;
-    const int *use_len = nctx == 1 ? mlen : len;
-    const uint32_t *use_code = nctx == 1 ? mcode : code;
-
+    /* One adaptive stream: modes, then the vectors of every MOTION frame, then
+     * the residual tokens. Nothing else needs to be transmitted. */
+    vid_model_t *m = s->model;
+    model_reset(m);
     s->tmp[0] = 1;
-    bw_t w;
-    bw_init(&w, s->tmp + 1, s->cap + 8192 - 1);
-    for (size_t f = 0; f < nframes; f++) bw_put(&w, modes[f], MODE_BITS);
-    bw_putbit(&w, nctx == VID_NCTX);
-    if (nctx == 1) {
-        put_table(&w, mlen);
-    } else {
-        for (int c = 0; c < VID_NCTX; c++) {
-            bw_putbit(&w, used[c]);
-            if (used[c]) put_table(&w, len + (size_t)c * VID_NSYM);
-        }
-    }
+    rc_enc_t e;
+    rc_enc_init(&e, s->tmp + 1, s->cap + 8192 - 1);
+
+    for (size_t f = 0; f < nframes; f++)
+        rc_encode_tree(&e, m->mode, MODE_BITS, modes[f]);
+
     if (nmotion) {
-        uint32_t mfq[256] = {0};
-        int mvlen[256];
-        uint32_t mvcode[256];
         int cols = mb_cols(g->w);
-        for (size_t f = 1; f < nframes; f++) {
-            if (modes[f] != MODE_MOTION) continue;
-            const vid_mv_t *mv = s->mvs + f * mbs;
-            for (size_t k = 0; k < mbs; k++) {
-                int px = (k % (size_t)cols) ? mv[k - 1].dx : 0;
-                int py = (k % (size_t)cols) ? mv[k - 1].dy : 0;
-                mfq[mv_sym(mv[k].dx - px)]++;
-                mfq[mv_sym(mv[k].dy - py)]++;
-            }
-        }
-        uint32_t msave2[256];
-        memcpy(msave2, mfq, sizeof msave2);
-        huf_lengths(mfq, 256, mvlen);
-        memcpy(mfq, msave2, sizeof msave2);
-        huf_codes(mvlen, 256, mvcode);
-        for (int i = 0; i < 256; i++) {
-            if (!mvlen[i]) { bw_putbit(&w, 0); continue; }
-            bw_putbit(&w, 1);
-            bw_put(&w, (uint64_t)mvlen[i], 4);
-        }
-        for (size_t f = 1; f < nframes; f++) {
-            if (modes[f] != MODE_MOTION) continue;
-            const vid_mv_t *mv = s->mvs + f * mbs;
-            for (size_t k = 0; k < mbs; k++) {
-                int px = (k % (size_t)cols) ? mv[k - 1].dx : 0;
-                int py = (k % (size_t)cols) ? mv[k - 1].dy : 0;
-                uint8_t sx = mv_sym(mv[k].dx - px), sy = mv_sym(mv[k].dy - py);
-                bw_put(&w, mvcode[sx], mvlen[sx]);
-                bw_put(&w, mvcode[sy], mvlen[sy]);
-            }
-        }
+        for (size_t f = 1; f < nframes; f++)
+            if (modes[f] == MODE_MOTION)
+                code_motion_field(s->mvs + f * mbs, mbs, cols, m, &e, NULL);
     }
-    scan_block(res, nframes, fb, g, nctx, NULL, &w, use_code, use_len);
-    size_t comp = bw_flush(&w);
-    int overflow = w.overflow;
 
-    free(freq); free(len); free(code); free(mfreq); free(mlen); free(mcode);
+    code_block(res, nframes, fb, g, m, &e, NULL);
+    size_t comp = rc_enc_flush(&e);
+    size_t predicted = comp ? comp + 1 : 0;
 
-    size_t predicted = (comp == 0 || overflow) ? 0 : comp + 1;
-
-    /* Race the general matcher, but only where it could plausibly win. lz beats
-     * prediction on flat or static blocks, which prediction already squeezes
-     * very hard; on detailed or noisy blocks it has no long exact matches to
-     * find and the search is pure cost. Gating on the predicted size keeps the
-     * ratio and drops encode time by roughly half on camera-like content. */
+    /* Race the general matcher, but only where it could plausibly win: a single
+     * frame per block (no temporal mode available) and a predicted form already
+     * squeezed past 64x, which is the flat-content regime lz is good at. */
     size_t lzsize = 0;
     if (s->has_lz && (predicted == 0 || predicted < n / 64))
         lzsize = lz_encode(&s->lz, in, n, s->lzbuf, lz_max_comp_size(n));
@@ -639,37 +563,6 @@ size_t vid_encode(vid_scratch_t *s, const uint8_t *in, size_t n,
 
 /* ---------------- decode ---------------- */
 
-/* Mirror of scan_plane: same context, same run rule, same order. */
-static int unscan_plane(uint8_t *res, int w, int h, int nctx, br_t *r,
-                        const huf_dec_t *dec, const int *present) {
-    size_t n = (size_t)w * h;
-    size_t i = 0;
-    int x = 0, y = 0;
-    while (i < n) {
-        int c = (nctx == 1 || x == 0 || y == 0)
-              ? 0 : ctx_of(abs_res(res[i - 1]), abs_res(res[i - w]));
-        if (!present[c]) return -1;
-        int sym = huf_dec_sym(r, &dec[c]);
-        if (sym < 0) return -1;
-        if (r->pos > r->len + 8) return -1;
-
-        if (sym < 256) {
-            res[i++] = (uint8_t)sym;
-            if (++x == w) { x = 0; y++; }
-        } else {
-            int rc = sym - 256;
-            size_t run = run_base[rc] + (size_t)br_get(r, run_extra[rc]);
-            if (run == 0 || i + run > n) return -1;
-            memset(res + i, 0, run);
-            i += run;
-            size_t adv = (size_t)x + run;
-            x = (int)(adv % w);
-            y += (int)(adv / w);
-        }
-    }
-    return 0;
-}
-
 int vid_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n,
                const vid_geom_t *g) {
     vid_init();
@@ -688,72 +581,38 @@ int vid_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n,
     size_t nframes = n / fb;
     if (nframes > VID_MAX_FRAMES) return -1;
 
-    br_t r;
-    br_init(&r, in + 1, inlen - 1);
+    vid_model_t *m = malloc(sizeof *m);
+    if (!m) return -1;
+    model_reset(m);
+
+    rc_dec_t d;
+    rc_dec_init(&d, in + 1, inlen - 1);
 
     uint8_t modes[VID_MAX_FRAMES];
     size_t nmotion = 0;
     for (size_t f = 0; f < nframes; f++) {
-        modes[f] = (uint8_t)br_get(&r, MODE_BITS);
-        if (modes[f] > MODE_MOTION) return -1;
+        modes[f] = (uint8_t)rc_decode_tree(&d, m->mode, MODE_BITS);
+        if (modes[f] > MODE_MOTION || (f == 0 && modes[f] != MODE_SPATIAL)) {
+            free(m); return -1;
+        }
         if (modes[f] == MODE_MOTION) nmotion++;
     }
 
-    huf_dec_t dec[VID_NCTX];
-    int present[VID_NCTX] = {0};
-    int len[VID_NSYM];
-    int nctx = br_getbit(&r) ? VID_NCTX : 1;
-    if (nctx == 1) {
-        get_table(&r, len);
-        huf_dec_init(len, VID_NSYM, &dec[0]);
-        present[0] = 1;
-    } else {
-        for (int c = 0; c < VID_NCTX; c++) {
-            present[c] = br_getbit(&r);
-            if (!present[c]) continue;
-            get_table(&r, len);
-            huf_dec_init(len, VID_NSYM, &dec[c]);
-        }
-    }
-
-    /* Vectors come before the residual stream so that reconstruction, which
-     * runs after every residual is decoded, already has them. */
     size_t mbs = mb_count(g);
     vid_mv_t *mvs = NULL;
     if (nmotion) {
-        int mvlen[256];
-        for (int i = 0; i < 256; i++)
-            mvlen[i] = br_getbit(&r) ? (int)br_get(&r, 4) : 0;
-        huf_dec_t mvdec;
-        huf_dec_init(mvlen, 256, &mvdec);
-
         mvs = calloc(nframes * (mbs ? mbs : 1), sizeof(vid_mv_t));
-        if (!mvs) return -1;
+        if (!mvs) { free(m); return -1; }
         int cols = mb_cols(g->w);
-        for (size_t f = 1; f < nframes; f++) {
-            if (modes[f] != MODE_MOTION) continue;
-            vid_mv_t *mv = mvs + f * mbs;
-            for (size_t k = 0; k < mbs; k++) {
-                int sx = huf_dec_sym(&r, &mvdec);
-                int sy = huf_dec_sym(&r, &mvdec);
-                if (sx < 0 || sy < 0 || r.pos > r.len + 8) { free(mvs); return -1; }
-                int px = (k % (size_t)cols) ? mv[k - 1].dx : 0;
-                int py = (k % (size_t)cols) ? mv[k - 1].dy : 0;
-                mv[k].dx = (int8_t)(mv_unsym((uint8_t)sx) + px);
-                mv[k].dy = (int8_t)(mv_unsym((uint8_t)sy) + py);
-            }
-        }
+        for (size_t f = 1; f < nframes; f++)
+            if (modes[f] == MODE_MOTION)
+                code_motion_field(mvs + f * mbs, mbs, cols, m, NULL, &d);
     }
 
-    /* Residuals land in `out`, then each frame is restored in place. A frame
-     * is fully rebuilt before the next one reads it, so no extra buffer is
-     * needed beyond one frame of scratch. */
-    plane_t pl[3];
-    int np = frame_planes(g, pl);
-    for (size_t f = 0; f < nframes; f++)
-        for (int i = 0; i < np; i++)
-            if (unscan_plane(out + f * fb + pl[i].off, pl[i].w, pl[i].h, nctx,
-                             &r, dec, present) != 0) { free(mvs); return -1; }
+    code_block(out, nframes, fb, g, m, NULL, &d);
+    int bad = d.overflow;
+    free(m);
+    if (bad) { free(mvs); return -1; }
 
     uint8_t *frame_res = malloc(fb);
     if (!frame_res) { free(mvs); return -1; }

@@ -11,10 +11,17 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "codec_lz.h"
+#include "rangecoder.h"
 
 #define VID_MAX_FRAMES 4096   /* frames per block; bounds the mode array */
 #define VID_MB_SIZE    16     /* motion-compensation block, luma pixels */
 #define VID_MV_RANGE   16     /* motion search half-range, luma pixels */
+/* Residual contexts. With Huffman each context cost a transmitted code-length
+ * table, which capped the useful count at 8. An adaptive model transmits
+ * nothing, so the only cost is memory and dilution, and the grid can be much
+ * finer: 16 activity levels crossed with luma vs chroma. */
+#define VID_NACT       16
+#define VID_NCTX       (VID_NACT * 2)       /* activity x luma/chroma */
 
 typedef struct { int8_t dx, dy; } vid_mv_t;
 
@@ -30,6 +37,16 @@ static inline size_t vid_frame_bytes(const vid_geom_t *g) {
 /* +1 type byte; the raw fallback caps expansion exactly as the lz codec does. */
 static inline size_t vid_max_comp_size(size_t n) { return n + 32; }
 
+/* One adaptive model per block. Reset for every block, which is what keeps
+ * blocks independent and the middle-out property intact. */
+typedef struct {
+    rc_prob_t is_run[VID_NCTX];        /* zero run or literal residual */
+    rc_prob_t lit[VID_NCTX][256];      /* 8-bit tree over residual bytes */
+    rc_prob_t runc[VID_NCTX][64];      /* 6-bit tree over run codes */
+    rc_prob_t mv[256];                 /* 8-bit tree over zigzagged vectors */
+    rc_prob_t mode[4];                 /* 2-bit tree over frame modes */
+} vid_model_t;
+
 typedef struct {
     size_t   cap;
     uint8_t *res;   /* residual plane buffer, cap bytes */
@@ -41,6 +58,7 @@ typedef struct {
     uint8_t  *lzbuf;/* staging for the lz candidate, NULL when unused */
     lz_scratch_t lz;
     int      has_lz;
+    vid_model_t *model;
 } vid_scratch_t;
 
 /* Builds the run-length code tables. Idempotent; call once before threads. */
