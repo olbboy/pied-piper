@@ -69,7 +69,17 @@ Giá phải trả là tốc độ: 4,5 MB/s mỗi block thay vì 54 MB/s của g
 
 Mọi công cụ đều đứng ở ~1.0x, chênh nhau dưới 0,05%. Đây là kết quả đúng chứ không phải thất bại: dữ liệu đã là đầu ra của một entropy coder.
 
-**Nén thật một file zip đòi hỏi mở bung luồng deflate bên trong.** Đo trên một archive docx 7,5 MB: mở bung cho 20,4 MB XML, nén lại bằng `pp -k lz` ra 6,1 MB, tức **1,22x** so với 1,018x khi nén thẳng. Nhưng muốn lossless thì phải tái tạo lại đúng từng bit luồng deflate gốc, và cách thông thường là dò xem zlib ở level nào sinh ra đúng luồng đó. Đo trên 240 luồng thuộc ba archive thật: **tái tạo được 2, tức dưới 1%**. Các file này do những bộ deflate khác zlib sinh ra. Cách duy nhất chắc chắn là transcode chính bitstream deflate (giải nó thành token và bảng Huffman rồi mã hóa lại), đúng nhưng là một hệ con lớn. Chưa làm.
+**Nén thật một file zip đòi hỏi mở bung luồng deflate bên trong, và con đường đó đã được đo tới cùng rồi đóng lại.** Ghi ở đây để không ai thử lại; mã đo nằm trong `bench/deflate-transcode/`.
+
+Đo trên một archive docx 7,5 MB: mở bung hoàn toàn cho 20,4 MB XML, nén lại bằng `xz -9` ra 4,3 MB, tức **1,72x** so với 1,018x khi nén thẳng. Cơ hội là thật. Nhưng muốn lossless thì phải tái tạo đúng từng bit luồng deflate gốc, và chỉ có hai cách.
+
+**Tái tạo bộ encode.** Lưu "zlib level 6" rồi chạy lại. Đo trên 240 luồng thuộc ba archive thật, thử mọi level và mọi strategy của zlib: **tái tạo được 2**. File thật do những bộ deflate khác zlib sinh ra.
+
+**Transcode bitstream.** Giữ nguyên parse của deflate, chỉ thay tầng entropy. Đúng theo cấu tạo, và bộ parse đã viết xong xử lý được archive thật: **243 trên 243 luồng tái tạo khớp từng byte**. Nhưng bảng Huffman của deflate vốn đã khớp riêng cho từng block, nên mã hóa lại cùng bộ token bằng range coder có context chỉ đáng **1,010x**.
+
+Nên lưu token tốn đúng bằng phần tiết kiệm được, và muốn lấy 1,72x thì phải lưu **cả** token (7,4 MB) **lẫn** nội dung nén lại (4,3 MB), tức nhiều hơn chính archive 7,4 MB ban đầu. Con đường bị chặn trừ khi tái tạo được bộ encode, mà trên file thật thì không.
+
+Trong 1,72x đó, phần 1,18x chỉ đơn giản là cửa sổ 64 MB so với block 1 MB của pp. Đó là cái giá của tính độc lập block, không phải chuyện deflate.
 
 ## Video: codec `vid`
 
