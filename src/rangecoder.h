@@ -159,4 +159,36 @@ static inline uint32_t rc_decode_tree(rc_dec_t *d, rc_prob_t *probs, int nbits) 
     return m - ((uint32_t)1 << nbits);
 }
 
+/* ---------------- prices ----------------
+ * An optimal parse has to compare candidate encodings before committing to
+ * one, which means asking what a bit would cost under the current model. The
+ * answer is fractional, so prices are carried in sixteenths of a bit. */
+
+#define RC_PRICE_SHIFT 4
+#define RC_PRICE_SLOTS (RC_MODEL_TOTAL >> RC_PRICE_SHIFT)
+
+extern uint32_t rc_price_tab[RC_PRICE_SLOTS + 1];
+
+void rc_price_init(void);   /* idempotent; call before any pricing */
+
+static inline uint32_t rc_bit_price(rc_prob_t p, int bit) {
+    uint32_t idx = (uint32_t)(bit ? (RC_MODEL_TOTAL - p) : p) >> RC_PRICE_SHIFT;
+    return rc_price_tab[idx];
+}
+
+static inline uint32_t rc_tree_price(const rc_prob_t *probs, int nbits, uint32_t sym) {
+    uint32_t price = 0, m = 1;
+    for (int i = nbits; i-- > 0;) {
+        int bit = (int)((sym >> i) & 1);
+        price += rc_bit_price(probs[m], bit);
+        m = (m << 1) | (uint32_t)bit;
+    }
+    return price;
+}
+
+/* Equiprobable bits cost exactly one bit each. */
+static inline uint32_t rc_direct_price(int nbits) {
+    return (uint32_t)nbits << RC_PRICE_SHIFT;
+}
+
 #endif /* PP_RANGECODER_H */

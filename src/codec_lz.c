@@ -17,6 +17,7 @@
  */
 #include "codec_lz.h"
 #include "rangecoder.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -39,6 +40,23 @@
 #define MIN_CHAIN   8               /* floor used when the data yields no matches */
 #define ADAPT_WINDOW 8192           /* positions between match-rate reassessments */
 
+/* ---------------- range-coder price table ---------------- */
+
+uint32_t rc_price_tab[RC_PRICE_SLOTS + 1];
+static int rc_prices_ready = 0;
+
+void rc_price_init(void) {
+    if (rc_prices_ready) return;
+    for (uint32_t i = 0; i <= RC_PRICE_SLOTS; i++) {
+        double p = ((double)i * (1 << RC_PRICE_SHIFT) + (1 << (RC_PRICE_SHIFT - 1)))
+                 / (double)RC_MODEL_TOTAL;
+        if (p <= 0.0) p = 1.0 / RC_MODEL_TOTAL;
+        if (p >= 1.0) p = 1.0 - 1.0 / RC_MODEL_TOTAL;
+        rc_price_tab[i] = (uint32_t)(-log2(p) * (1 << RC_PRICE_SHIFT) + 0.5);
+    }
+    rc_prices_ready = 1;
+}
+
 /* ---------------- length / distance code tables ---------------- */
 
 static uint32_t len_base[NLEN], dist_base[NDIST];
@@ -48,6 +66,7 @@ static uint32_t lz_dist_cap;  /* longest distance the distance table can represe
 static int      lz_tables_ready = 0;
 
 void lz_init(void) {
+    rc_price_init();
     if (lz_tables_ready) return;
     len_base[0] = MIN_MATCH;
     for (int c = 0; c < NLEN; c++) {
@@ -87,7 +106,9 @@ int lz_scratch_init(lz_scratch_t *s, size_t max_block) {
      * version needed (10 bytes per input byte) are gone. */
     s->tmp  = malloc(max_block + 8192);
     s->model = malloc(sizeof *s->model);
-    if (!s->head || !s->prev || !s->tmp || !s->model) {
+    s->opt  = malloc((LZ_OPT_SIZE + 1) * sizeof(lz_opt_t));
+    s->cand = malloc(LZ_MAX_CAND * sizeof(lz_cand_t));
+    if (!s->head || !s->prev || !s->tmp || !s->model || !s->opt || !s->cand) {
         lz_scratch_free(s);
         return -1;
     }
@@ -96,6 +117,7 @@ int lz_scratch_init(lz_scratch_t *s, size_t max_block) {
 
 void lz_scratch_free(lz_scratch_t *s) {
     free(s->head); free(s->prev); free(s->tmp); free(s->model);
+    free(s->opt); free(s->cand);
     memset(s, 0, sizeof *s);
 }
 
@@ -123,9 +145,9 @@ static uint32_t decode_dist_extra(rc_dec_t *d, lz_model_t *m, int nbits) {
 
 /* Best match for the string at `pos`, walking the hash chain. Returns its
  * length (0 if none) and writes the distance to *off. */
-static size_t find_match(const uint8_t *in, size_t n, size_t pos,
-                         const int32_t *head, const int32_t *prev, int chain,
-                         size_t *off);
+static int find_match(const uint8_t *in, size_t n, size_t pos,
+                      const int32_t *head, const int32_t *prev, int chain,
+                      lz_cand_t *cand);
 
 static inline size_t match_len(const uint8_t *a, const uint8_t *b, size_t maxl) {
     size_t l = 0;
@@ -142,28 +164,67 @@ static inline size_t match_len(const uint8_t *a, const uint8_t *b, size_t maxl) 
 
 /* Emitting straight into the range coder means one pass: no token arrays, and
  * no frequency pass before the coding pass. */
-static size_t find_match(const uint8_t *in, size_t n, size_t pos,
-                         const int32_t *head, const int32_t *prev, int chain,
-                         size_t *off) {
+/* Walks the hash chain and records, for every length the chain can reach, the
+ * NEAREST distance that achieves it. The parser needs that whole profile, not
+ * just the longest match: a shorter match at a much closer distance is often
+ * the cheaper way through. */
+static int find_match(const uint8_t *in, size_t n, size_t pos,
+                      const int32_t *head, const int32_t *prev, int chain,
+                      lz_cand_t *cand) {
     size_t best_len = 0;
-    *off = 0;
+    int nc = 0;
+    if (pos + 4 > n) return 0;
     uint32_t h = hash4(in + pos);
-    int32_t cand = head[h];
+    int32_t c = head[h];
     int steps = 0;
     size_t maxl = n - pos < lz_len_cap ? n - pos : lz_len_cap;
-    while (cand >= 0 && steps++ < chain && pos - (size_t)cand <= lz_dist_cap) {
+    while (c >= 0 && steps++ < chain && pos - (size_t)c <= lz_dist_cap) {
         /* reject early on the byte that would have to extend the best */
-        if (best_len == 0 || in[(size_t)cand + best_len] == in[pos + best_len]) {
-            size_t l = match_len(in + cand, in + pos, maxl);
+        if (best_len == 0 || in[(size_t)c + best_len] == in[pos + best_len]) {
+            size_t l = match_len(in + c, in + pos, maxl);
             if (l > best_len) {
                 best_len = l;
-                *off = pos - (size_t)cand;
+                if (l >= MIN_MATCH) {
+                    cand[nc].len = (uint32_t)l;
+                    cand[nc].dist = (uint32_t)(pos - (size_t)c);
+                    if (++nc == LZ_MAX_CAND) break;
+                }
                 if (l >= maxl || l >= NICE_MATCH) break;
             }
         }
-        cand = prev[cand];
+        c = prev[c];
     }
-    return best_len;
+    return nc;
+}
+
+/* ---------------- parse pricing ---------------- */
+
+static inline uint32_t price_literal(const lz_model_t *m, int after_match,
+                                     uint8_t prev_byte, uint8_t b) {
+    return rc_bit_price(m->is_match[after_match], 0) +
+           rc_tree_price(m->lit[prev_byte >> (8 - LZ_LC)], 8, b);
+}
+
+static inline uint32_t price_len(const lz_model_t *m, uint32_t len) {
+    int lc = code_for(len, len_base, NLEN);
+    return rc_tree_price(m->len, 6, (uint32_t)lc) + rc_direct_price(len_extra[lc]);
+}
+
+static inline uint32_t price_match(const lz_model_t *m, int after_match,
+                                   uint32_t len, uint32_t dist) {
+    int dc = code_for(dist, dist_base, NDIST);
+    uint32_t extra = dist_extra[dc] <= 4
+        ? rc_direct_price(dist_extra[dc])
+        : rc_direct_price(dist_extra[dc] - 4) +
+          rc_tree_price(m->align, 4, (dist - dist_base[dc]) & 15);
+    return rc_bit_price(m->is_match[after_match], 1) +
+           rc_bit_price(m->is_rep[after_match], 0) +
+           price_len(m, len) + rc_tree_price(m->dist, 6, (uint32_t)dc) + extra;
+}
+
+static inline uint32_t price_rep(const lz_model_t *m, int after_match, uint32_t len) {
+    return rc_bit_price(m->is_match[after_match], 1) +
+           rc_bit_price(m->is_rep[after_match], 1) + price_len(m, len);
 }
 
 size_t lz_encode(lz_scratch_t *sc, const uint8_t *in, size_t n, uint8_t *out, size_t cap) {
@@ -184,86 +245,130 @@ size_t lz_encode(lz_scratch_t *sc, const uint8_t *in, size_t n, uint8_t *out, si
      * (see MAX_CHAIN) but is pure waste on incompressible input, where every
      * candidate fails and the search still costs 256 probes per byte. Sample
      * the recent hit rate and fall back to a short chain when nothing matches. */
+    /* Adaptive chain length. A long walk pays for itself on structured data
+     * (see MAX_CHAIN) but is pure waste on incompressible input, where every
+     * candidate fails and the search still costs 256 probes per byte. Sample
+     * the recent hit rate and fall back to a short chain when nothing matches. */
     int chain = MAX_CHAIN;
     size_t win_probes = 0, win_hits = 0;
     int after_match = 0;
     uint32_t rep0 = 0;               /* the distance the previous match used */
     size_t pos = 0;
 
+    lz_opt_t *opt = sc->opt;
+    lz_cand_t *cand = sc->cand;
+
+    /* Optimal parsing. Greedy (even with a lazy peek) commits to the longest
+     * match at each step, but the cheapest path through a block often takes a
+     * shorter match now so a much better one lines up next, or a literal so a
+     * repeat distance survives. Plan a window ahead with the real bit prices
+     * from the current model, then walk the cheapest path. */
     while (pos < n) {
+        size_t win = n - pos < LZ_OPT_SIZE ? n - pos : LZ_OPT_SIZE;
+
+        for (size_t i = 0; i <= win; i++) opt[i].price = UINT32_MAX;
+        opt[0].price = 0;
+        opt[0].len = 0;
+        opt[0].rep0 = rep0;
+        opt[0].prev = 0;
+
+        for (size_t i = 0; i < win; i++) {
+            if (opt[i].price == UINT32_MAX) continue;
+            size_t at = pos + i;
+            /* prices depend on whether the step into this node was a match */
+            int am = (i == 0) ? after_match : (opt[i].len != 0);
+            uint8_t pb = at ? in[at - 1] : 0;
+
+            uint32_t lit_price = opt[i].price + price_literal(m, am, pb, in[at]);
+            if (lit_price < opt[i + 1].price) {
+                opt[i + 1].price = lit_price;
+                opt[i + 1].len = 0;
+                opt[i + 1].dist = 0;
+                opt[i + 1].rep0 = opt[i].rep0;
+                opt[i + 1].prev = (uint32_t)i;
+            }
+
+            size_t maxl = win - i;
+            if (maxl < MIN_MATCH) continue;
+            if (maxl > lz_len_cap) maxl = lz_len_cap;
+
+            /* a repeat of the incoming distance costs no distance code at all */
+            uint32_t r = opt[i].rep0;
+            if (r && r <= at) {
+                size_t rl = match_len(in + at - r, in + at, maxl);
+                if (rl >= MIN_MATCH) {
+                    uint32_t pr = opt[i].price + price_rep(m, am, (uint32_t)rl);
+                    if (pr < opt[i + rl].price) {
+                        opt[i + rl].price = pr;
+                        opt[i + rl].len = (uint32_t)rl;
+                        opt[i + rl].dist = r;
+                        opt[i + rl].rep0 = r;
+                        opt[i + rl].prev = (uint32_t)i;
+                    }
+                }
+            }
+
+            win_probes++;
+            int nc = find_match(in, n, at, head, prev, chain, cand);
+            if (nc) win_hits++;
+            for (int k = 0; k < nc; k++) {
+                size_t l = cand[k].len;
+                if (l > maxl) l = maxl;
+                if (l < MIN_MATCH) continue;
+                uint32_t d = cand[k].dist;
+                uint32_t pr = opt[i].price + price_match(m, am, (uint32_t)l, d);
+                if (pr < opt[i + l].price) {
+                    opt[i + l].price = pr;
+                    opt[i + l].len = (uint32_t)l;
+                    opt[i + l].dist = d;
+                    opt[i + l].rep0 = d;
+                    opt[i + l].prev = (uint32_t)i;
+                }
+            }
+
+            /* the chain must contain this position before the next search */
+            if (at + 4 <= n) {
+                uint32_t h2 = hash4(in + at);
+                prev[at] = head[h2];
+                head[h2] = (int32_t)at;
+            }
+        }
+
         if (win_probes >= ADAPT_WINDOW) {
             chain = (win_hits * 20 < win_probes) ? MIN_CHAIN : MAX_CHAIN;
             win_probes = win_hits = 0;
         }
-        size_t best_len = 0, best_off = 0;
-        if (pos + 4 <= n) {
-            win_probes++;
-            best_len = find_match(in, n, pos, head, prev, chain, &best_off);
-        }
 
-        /* Lazy matching: a match starting one byte later may be longer, and a
-         * literal plus the longer match can beat the shorter match outright.
-         * Greedy parsing gives this up, and it is the largest remaining piece
-         * of what separates a simple LZ from an optimal-parsing one. */
-        if (best_len >= MIN_MATCH && best_len < NICE_MATCH && pos + 5 <= n) {
-            size_t off2 = 0;
-            size_t len2 = find_match(in, n, pos + 1, head, prev, chain, &off2);
-            if (len2 > best_len) {
+        /* walk back from the end of the window to recover the chosen path */
+        size_t path[LZ_OPT_SIZE + 1];
+        size_t np = 0, node = win;
+        while (node > 0) { path[np++] = node; node = opt[node].prev; }
+
+        for (size_t k = np; k-- > 0;) {
+            size_t idx = path[k];
+            size_t at = pos + opt[idx].prev;
+            if (opt[idx].len == 0) {
                 rc_encode_bit(&e, &m->is_match[after_match], 0);
-                rc_encode_tree(&e, m->lit[pos ? in[pos - 1] >> (8 - LZ_LC) : 0], 8, in[pos]);
+                rc_encode_tree(&e, m->lit[at ? in[at - 1] >> (8 - LZ_LC) : 0], 8, in[at]);
                 after_match = 0;
-                uint32_t h2 = hash4(in + pos);
-                prev[pos] = head[h2];
-                head[h2] = (int32_t)pos;
-                pos++;
-                continue;
+            } else {
+                uint32_t len = opt[idx].len, dist = opt[idx].dist;
+                int use_rep = (dist == rep0);
+                rc_encode_bit(&e, &m->is_match[after_match], 1);
+                rc_encode_bit(&e, &m->is_rep[after_match], use_rep);
+                int lc = code_for(len, len_base, NLEN);
+                rc_encode_tree(&e, m->len, 6, (uint32_t)lc);
+                rc_encode_direct(&e, len - len_base[lc], len_extra[lc]);
+                if (!use_rep) {
+                    int dc = code_for(dist, dist_base, NDIST);
+                    rc_encode_tree(&e, m->dist, 6, (uint32_t)dc);
+                    encode_dist_extra(&e, m, dist - dist_base[dc], dist_extra[dc]);
+                    rep0 = dist;
+                }
+                after_match = 1;
             }
         }
-
-        /* A match at the previous distance costs no distance code at all, so
-         * take it whenever it is within a byte of the best candidate. */
-        size_t rep_len = 0;
-        if (rep0 && rep0 <= pos) {
-            size_t maxl = n - pos < lz_len_cap ? n - pos : lz_len_cap;
-            rep_len = match_len(in + pos - rep0, in + pos, maxl);
-        }
-        int use_rep = rep_len >= MIN_MATCH && rep_len + 1 >= best_len;
-        if (use_rep) { best_len = rep_len; best_off = rep0; }
-
-        if (best_len >= MIN_MATCH) {
-            win_hits++;
-            rc_encode_bit(&e, &m->is_match[after_match], 1);
-            rc_encode_bit(&e, &m->is_rep[after_match], use_rep);
-            int lc = code_for((uint32_t)best_len, len_base, NLEN);
-            rc_encode_tree(&e, m->len, 6, (uint32_t)lc);
-            rc_encode_direct(&e, (uint32_t)best_len - len_base[lc], len_extra[lc]);
-            if (!use_rep) {
-                int dc = code_for((uint32_t)best_off, dist_base, NDIST);
-                rc_encode_tree(&e, m->dist, 6, (uint32_t)dc);
-                encode_dist_extra(&e, m, (uint32_t)best_off - dist_base[dc], dist_extra[dc]);
-                rep0 = (uint32_t)best_off;
-            }
-            after_match = 1;
-
-            size_t end = pos + best_len;
-            for (; pos < end; pos++) {
-                if (pos + 4 > n) break;
-                uint32_t h2 = hash4(in + pos);
-                prev[pos] = head[h2];
-                head[h2] = (int32_t)pos;
-            }
-            pos = end;
-        } else {
-            rc_encode_bit(&e, &m->is_match[after_match], 0);
-            rc_encode_tree(&e, m->lit[pos ? in[pos - 1] >> (8 - LZ_LC) : 0], 8, in[pos]);
-            after_match = 0;
-            if (pos + 4 <= n) {
-                uint32_t h2 = hash4(in + pos);
-                prev[pos] = head[h2];
-                head[h2] = (int32_t)pos;
-            }
-            pos++;
-        }
+        pos += win;
     }
 
     size_t comp = rc_enc_flush(&e);

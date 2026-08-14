@@ -9,7 +9,7 @@ CLI `pp` nén/giải nén lossless, viết bằng C99 thuần (~2.100 dòng, kh�
 | Codec | Dữ liệu mục tiêu | Kỹ thuật |
 |---|---|---|
 | `ts` | Chuỗi float64 time-series (telemetry BESS/EMS/SCADA) | Decimal detection → scale int64 → delta hoặc delta-of-delta (chọn theo bit cost đo được) → zigzag → Huffman residual hoặc bucket varint (chọn theo cost); fallback XOR kiểu Gorilla cho dữ liệu không decimal |
-| `lz` | Byte tổng quát (text, binary) | LZSS hash-chain thích ứng, lazy matching, rep-distance; token mã hóa bằng range coder nhị phân thích ứng với context kiểu LZMA (literal theo byte trước, length và distance qua cây 6 bit); fallback raw block cho dữ liệu không nén được |
+| `lz` | Byte tổng quát (text, binary) | LZSS hash-chain thích ứng, **optimal parsing** theo giá bit thật, rep-distance; token mã hóa bằng range coder nhị phân thích ứng với context kiểu LZMA (literal theo byte trước, length và distance qua cây 6 bit); fallback raw block cho dữ liệu không nén được |
 | `vid` | Video raw planar (Y4M hoặc raw YUV không header) | Mỗi frame chọn một trong ba chế độ theo bit cost đo được: dự đoán MED (LOCO-I/JPEG-LS), sai phân temporal, hoặc bù chuyển động 16×16; residual mã hóa bằng range coder nhị phân thích ứng qua 32 context, có zero-run |
 
 ## Hai điều "middle-out" mua được, và cái giá của nó
@@ -46,8 +46,18 @@ Cái giá phải trả: không match xuyên block, nên dữ liệu có dư th�
 
 | Corpus | Loại | pp ratio | gzip | zstd -3 | pp Weissman |
 |---|---|---:|---:|---:|---:|
-| reports-text.dat | thật (repo này), markdown | **4.42x** | 3.12x | 3.94x | 1.36 |
-| sqlite-db.dat | thật (repo này), binary | **4.64x** | 3.89x | 4.28x | 0.95 |
+| reports-text.dat | thật (repo này), markdown | **4.58x** | 3.12x | 3.92x | 1.36 |
+| sqlite-db.dat | thật (repo này), binary | **4.70x** | 3.81x | 4.17x | 0.95 |
+
+So với `xz -6` ở cùng cửa sổ 1 MB (4.93x và 5.08x), pp còn kém 7%. Trước khi có optimal parsing khoảng cách đó là 11%.
+
+### Optimal parsing
+
+Parse greedy chọn match dài nhất ở mỗi bước, kể cả khi nhận một match ngắn hơn bây giờ sẽ cho match tốt hơn nhiều ở bước sau, hoặc khi nhận một literal sẽ giữ được rep-distance. Bộ parse hiện tại lập kế hoạch trước một cửa sổ 1024 vị trí bằng quy hoạch động, dùng **giá bit thật lấy từ chính mô hình đang chạy** (range coder cho phép hỏi một bit tốn bao nhiêu phần mười sáu của bit), rồi đi theo đường rẻ nhất.
+
+Bộ tìm match trả về các cặp (độ dài, khoảng cách) **phân biệt** thay vì mọi độ dài trung gian: với cùng một khoảng cách thì match dài hơn luôn lợi hơn, nên thử hết mọi độ dài chỉ tốn thời gian. Đo được: chỉ mất 1% tỷ lệ nhưng nhanh gấp 6 lần.
+
+Giá phải trả là tốc độ: 4,5 MB/s mỗi block thay vì 54 MB/s của greedy. Đây là đánh đổi cố hữu của optimal parsing, và nó nằm cùng hạng với chế độ tỷ lệ cao của các công cụ khác (`xz -6`, `zstd -19`). Vì block chạy song song nên wall-clock trên file lớn vẫn chia theo số nhân.
 
 ### Dữ liệu đã nén sẵn: zip, mp4, jpeg
 

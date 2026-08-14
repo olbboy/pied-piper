@@ -39,12 +39,32 @@ typedef struct {
     rc_prob_t align[16];               /* low 4 bits of a long distance */
 } lz_model_t;
 
+#define LZ_OPT_SIZE 1024   /* lookahead positions the parser plans over */
+#define LZ_MAX_CAND 24     /* distinct (length, distance) pairs per position */
+
+/* A candidate the match finder actually distinguishes: the nearest distance at
+ * which this length is reachable. Trying every length in between costs a lot of
+ * parser time and buys nothing, because for a fixed distance a longer match is
+ * always the better deal. */
+typedef struct { uint32_t len, dist; } lz_cand_t;
+
+/* One node of the parse plan: the cheapest known way to reach this position. */
+typedef struct {
+    uint32_t price;   /* sixteenths of a bit, from the start of the window */
+    uint32_t len;     /* 0 = arrive by literal */
+    uint32_t dist;
+    uint32_t rep0;    /* distance a following repeat match would reuse */
+    uint32_t prev;    /* predecessor index */
+} lz_opt_t;
+
 typedef struct {
     size_t    cap;    /* largest block these buffers can serve */
     int32_t  *head;   /* hash heads */
     int32_t  *prev;   /* hash chains */
     uint8_t  *tmp;    /* staging for the compressed form */
     lz_model_t *model;
+    lz_opt_t *opt;    /* LZ_OPT_SIZE + 1 nodes */
+    lz_cand_t *cand;  /* LZ_MAX_CAND candidates for the current position */
 } lz_scratch_t;
 
 /* Builds the length/distance code tables. Idempotent; call once from the main
