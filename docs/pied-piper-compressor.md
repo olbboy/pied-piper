@@ -35,14 +35,18 @@ Cái giá phải trả: không match xuyên block, nên dữ liệu có dư th�
 
 ### Telemetry (codec ts)
 
-| Corpus | Nguồn gốc | pp ratio | Huffman cũ | gzip | zstd -3 |
-|---|---|---:|---:|---:|---:|
-| sensor-resting.f64 | synthetic, cảm biến đứng yên | **2007.53x** | , | 545.55x | 867.40x |
-| battery-soc.f64 | synthetic | **147.24x** | 60.44x | 27.87x | 33.27x |
-| grid-freq.f64 | synthetic | 19.87x | **20.29x** | 9.95x | 7.61x |
-| scada-interleaved.f64 | synthetic, 4 cột xen kẽ | **17.61x** | , | 5.86x | 6.06x |
-| pv-power.f64 | synthetic, có nhãn mô hình | **10.44x** | 10.02x | 4.90x | 4.39x |
-| noise-worstcase.f64 | synthetic, adversarial | 1.14x | 1.10x | 1.06x | 1.06x |
+| Corpus | Nguồn gốc | pp ratio | gzip | zstd -3 |
+|---|---|---:|---:|---:|
+| sensor-resting.f64 | cảm biến đứng yên | **2006.02x** | 545.55x | 867.40x |
+| battery-soc.f64 | SoC pin | **147.24x** | 27.87x | 33.27x |
+| historian-timestamped.f64 | cột timestamp + 3 cảm biến | **20.17x** | 4.62x | 4.40x |
+| grid-freq.f64 | tần số lưới | **19.87x** | 9.95x | 7.61x |
+| scada-interleaved.f64 | 4 cột xen kẽ | **17.61x** | 5.86x | 6.06x |
+| sensor-nan-gaps.f64 | 5% mẫu mất, ghi NaN | **13.58x** | 5.25x | 5.30x |
+| pv-power.f64 | công suất PV | **10.44x** | 4.90x | 4.39x |
+| noise-worstcase.f64 | adversarial | 1.14x | 1.06x | 1.06x |
+
+Tất cả đều synthetic, có nhãn mô hình trong `MANIFEST.json`.
 
 ### Dò stride cột
 
@@ -51,6 +55,20 @@ Telemetry thật hầu như luôn được xuất ra dạng nhiều cột xen k�
 Trên corpus 4 cột xen kẽ: **17.61x với stride tự dò, 3.48x nếu ép stride 1**. Gấp 5 lần, và không ảnh hưởng gì tới dữ liệu đơn cột (pv-power giữ nguyên 10.44x).
 
 Đáng chú ý là nó cũng vượt `xz -9` (9.88x) 78%, vì `xz` phải tự tìm ra chu kỳ 32 byte bằng khớp chuỗi trong khi codec biết thẳng cấu trúc.
+
+### Luồng ngoại lệ cho NaN
+
+Mẫu mất được ghi thành NaN, mà NaN không scale thành số nguyên được. Trước đây chỉ một NaN là đủ đẩy cả block sang XOR mode: trên trace có 5% NaN, pp đạt **1.11x trong khi gzip đạt 5.27x**.
+
+Giờ những giá trị đó đi qua một kênh phụ (cờ ngoại lệ thích ứng, giá trị mã hoá theo từng byte nên các NaN giống nhau gần như miễn phí), còn luồng số nguyên giữ nguyên giá trị trước đó xuyên qua chúng để residual hai bên vẫn nhỏ. Kết quả **13.58x**, tức vượt gzip 2,6 lần.
+
+Một chi tiết đắt giá: cờ ngoại lệ chỉ được phát khi block thực sự có ngoại lệ, báo bằng một bit trong header. Bản đầu phát cờ vô điều kiện và **cảm biến đứng yên mất 40%** (2007x xuống 1178x) chỉ vì trả phí cho một kênh nó không bao giờ dùng.
+
+### Timestamp thì vốn đã chạy tốt
+
+Tôi dự đoán cột timestamp int64 sẽ cần đường đi riêng. Đo ra là không: millis và micros đều đã đạt 20x và 24x qua đường thông thường, vì `detect_scale` chấp nhận chúng ở k=0 và stride search tách đúng cột. Đã thêm vào corpus và test suite để nó ở nguyên như vậy.
+
+Nhưng có một bẫy thật ở đây. Bản đầu của tôi chọn scale bằng cách chấm điểm theo độ lớn delta, và điều đó **phá nát dữ liệu xen kẽ**: cột timestamp micros cạnh cột thập phân rơi từ 24.5x xuống 1.1x, vì delta stride-1 xuyên qua các cột xen kẽ là vô nghĩa, đúng cái lý do stride search tồn tại. Nay việc chọn scale chỉ nhìn số mẫu không vừa, còn độ lớn để stride search lo.
 
 ### Ba thứ đã thử và đo ra tệ hơn
 

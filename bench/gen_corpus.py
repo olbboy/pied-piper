@@ -146,6 +146,40 @@ def gen_resting():
     return path
 
 
+def gen_timestamped():
+    """A timestamp column next to sensor columns. The timestamps are large and
+    regular, the sensors small and drifting; both have to survive one shared
+    decimal scale, and each needs differencing against its own column."""
+    rng = random.Random(107)
+    rows = 250_000
+    ts = 1_700_000_000_000
+    v, a, t = 400.0, 12.0, 31.0
+    out = []
+    for _ in range(rows):
+        ts += 1000
+        v += rng.gauss(0, 0.05); a += rng.gauss(0, 0.02); t += rng.gauss(0, 0.01)
+        out += [float(ts), round(v, 2), round(a, 2), round(t, 1)]
+    path = os.path.join(OUT, "historian-timestamped.f64")
+    with open(path, "wb") as f:
+        f.write(struct.pack("<%dd" % len(out), *out))
+    return path
+
+
+def gen_nan_gaps():
+    """Missing samples arrive as NaN, and a NaN cannot be scaled to an integer.
+    One of them used to send the whole block down the XOR path."""
+    rng = random.Random(108)
+    v = 230.0
+    out = []
+    for _ in range(1_000_000):
+        v += rng.gauss(0, 0.05)
+        out.append(float("nan") if rng.random() < 0.05 else round(v, 2))
+    path = os.path.join(OUT, "sensor-nan-gaps.f64")
+    with open(path, "wb") as f:
+        f.write(struct.pack("<%dd" % len(out), *out))
+    return path
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     manifest = {}
@@ -167,6 +201,12 @@ def main():
         (gen_interleaved(), "synthetic",
          "Four sensor columns interleaved row-major (voltage, current, temp, SoC) "
          "as a SCADA dump would write them, quantized, seed 105"),
+        (gen_timestamped(), "synthetic",
+         "Epoch-millisecond timestamp column beside three sensor columns, "
+         "interleaved row-major as a historian export writes them, seed 107"),
+        (gen_nan_gaps(), "synthetic",
+         "Sensor trace with 5% of samples missing as NaN, the shape a dropped "
+         "poll leaves behind, seed 108"),
         (gen_resting(), "synthetic",
          "Sensor mostly at rest: long constant stretches with occasional steps, "
          "quantized 0.01, seed 106"),

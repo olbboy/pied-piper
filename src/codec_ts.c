@@ -50,22 +50,55 @@ static inline int buck_of(uint64_t z) {
 
 static const double POW10[8] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000};
 
-/* True when every sample is exactly representable as an int64 scaled by 10^k,
- * for the smallest k that works. Verified by round trip, never assumed. */
-static int detect_decimal(const double *s, size_t n, int64_t *m, int *k_out) {
+/* Can this sample join the integer stream at this scale? Verified by round
+ * trip, never assumed. */
+static inline int scale_fits(double v, double scale, int64_t *out) {
+    if (!(v == v) || v > 1e300 || v < -1e300) return 0;   /* NaN or infinity */
+    double x = v * scale;
+    if (!(x >= -4.5e18 && x <= 4.5e18)) return 0;
+    int64_t r = (int64_t)llround(x);
+    if ((double)r / scale != v) return 0;
+    *out = r;
+    return 1;
+}
+
+/* Picks the scale and, with it, the samples that cannot use it.
+ *
+ * The smallest scale that fits EVERY sample wins outright: it keeps magnitudes
+ * small and needs no side channel. Only when no scale fits everything does the
+ * search fall back to counting failures, which is what lets a handful of NaNs
+ * through without dragging the whole block into XOR mode.
+ *
+ * Scoring the fallback by delta magnitude was tried and broke interleaved data
+ * badly (a micros timestamp column beside a decimal column fell from 24.5x to
+ * 1.1x), because a stride-1 delta across interleaved columns is meaningless,
+ * which is the whole reason the stride search exists. Failure count is the only
+ * signal used here; magnitude is left to the stride search that follows. */
+static int detect_scale(const double *s, size_t n, int64_t *q, uint8_t *exc,
+                        int *k_out, size_t *nexc_out) {
+    int best_k = -1;
+    size_t best_fails = 0;
     for (int k = 0; k < 8; k++) {
         double scale = POW10[k];
-        int ok = 1;
-        for (size_t i = 0; i < n; i++) {
-            double v = s[i] * scale;
-            if (!(v >= -4.5e18 && v <= 4.5e18)) { ok = 0; break; }
-            int64_t r = (int64_t)llround(v);
-            if ((double)r / scale != s[i]) { ok = 0; break; }
-            m[i] = r;
-        }
-        if (ok) { *k_out = k; return 1; }
+        size_t fails = 0;
+        int64_t r;
+        for (size_t i = 0; i < n; i++)
+            if (!scale_fits(s[i], scale, &r)) fails++;
+        if (fails == 0) { best_k = k; best_fails = 0; break; }
+        if (best_k < 0 || fails < best_fails) { best_k = k; best_fails = fails; }
     }
-    return 0;
+    if (best_k < 0 || best_fails * 4 > n) return 0;
+
+    double scale = POW10[best_k];
+    int64_t prev = 0, r;
+    size_t fails = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (scale_fits(s[i], scale, &r)) { exc[i] = 0; q[i] = prev = r; }
+        else { exc[i] = 1; q[i] = prev; fails++; }
+    }
+    *k_out = best_k;
+    *nexc_out = fails;
+    return 1;
 }
 
 /* ---------------- residual cost, in bits ---------------- */
@@ -94,6 +127,22 @@ static uint64_t stream_cost(const int64_t *m, size_t n, int stride, int dod) {
     return cost;
 }
 
+/* An exception travels as its raw bit pattern, byte by byte through per-position
+ * trees. Repeated NaNs share one pattern, so after the first they cost almost
+ * nothing. */
+static void put_exception(rc_enc_t *e, ts_model_t *m, double v) {
+    uint64_t u = f64_bits(v);
+    for (int b = 0; b < 8; b++)
+        rc_encode_tree(e, m->excb[b], 8, (uint32_t)((u >> (b * 8)) & 0xFF));
+}
+
+static double get_exception(rc_dec_t *d, ts_model_t *m) {
+    uint64_t u = 0;
+    for (int b = 0; b < 8; b++)
+        u |= (uint64_t)rc_decode_tree(d, m->excb[b], 8) << (b * 8);
+    return bits_f64(u);
+}
+
 /* ---------------- encode ---------------- */
 
 size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) {
@@ -102,11 +151,13 @@ size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) 
 
     ts_model_t *m = malloc(sizeof *m);
     int64_t *q = malloc(n * sizeof(int64_t));
-    if (!m || !q) { free(m); free(q); return 0; }
+    uint8_t *exc = calloc(n, 1);
+    if (!m || !q || !exc) { free(m); free(q); free(exc); return 0; }
     rc_prob_init((rc_prob_t *)m, sizeof *m / sizeof(rc_prob_t));
 
     int k = 0;
-    int is_int = detect_decimal(samples, n, q, &k);
+    size_t nexc = 0;
+    int is_int = detect_scale(samples, n, q, exc, &k, &nexc);
 
     out[0] = 1;
     rc_enc_t e;
@@ -128,16 +179,31 @@ size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) 
         rc_encode_direct(&e, (uint32_t)k, 3);
         rc_encode_direct(&e, (uint32_t)best_dod, 1);
         rc_encode_direct(&e, (uint32_t)(best_stride - 1), 5);
+        /* A clean block pays nothing per sample for a channel it never uses:
+         * carrying the flag regardless cost a resting sensor 40%. */
+        int has_exc = nexc != 0;
+        rc_encode_direct(&e, (uint32_t)has_exc, 1);
 
         /* the first row of each column goes out verbatim */
         size_t seed = (size_t)best_stride < n ? (size_t)best_stride : n;
+        int prev_exc = 0;
         for (size_t i = 0; i < seed; i++) {
+            if (has_exc) {
+                rc_encode_bit(&e, &m->is_exc[prev_exc], exc[i]);
+                if (exc[i]) { put_exception(&e, m, samples[i]); prev_exc = 1; continue; }
+                prev_exc = 0;
+            }
             rc_encode_direct(&e, (uint32_t)((uint64_t)q[i] >> 32), 32);
             rc_encode_direct(&e, (uint32_t)((uint64_t)q[i] & 0xFFFFFFFFu), 32);
         }
 
         int prev_buck = 0;
         for (size_t i = seed; i < n; i++) {
+            if (has_exc) {
+                rc_encode_bit(&e, &m->is_exc[prev_exc], exc[i]);
+                if (exc[i]) { put_exception(&e, m, samples[i]); prev_exc = 1; continue; }
+                prev_exc = 0;
+            }
             int64_t d = q[i] - q[i - best_stride];
             int64_t res = d;
             if (best_dod) {
@@ -198,7 +264,7 @@ size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) 
     }
 
     size_t comp = rc_enc_flush(&e);
-    free(m); free(q);
+    free(m); free(q); free(exc);
 
     if (comp == 0 || comp + 1 >= n * 8 + 1) {
         /* raw fallback keeps expansion bounded on data that models badly */
@@ -234,21 +300,39 @@ int ts_decode_f64(const uint8_t *in, size_t inlen, double *out, size_t n) {
         int k = (int)rc_decode_direct(&d, 3);
         int use_dod = (int)rc_decode_direct(&d, 1);
         int stride = (int)rc_decode_direct(&d, 5) + 1;
+        int has_exc = (int)rc_decode_direct(&d, 1);
         if (k > 7 || stride < 1) { free(m); return -1; }
 
         int64_t *q = malloc(n * sizeof(int64_t));
         if (!q) { free(m); return -1; }
 
         size_t seed = (size_t)stride < n ? (size_t)stride : n;
+        int prev_exc = 0;
+        int64_t hold = 0;
         for (size_t i = 0; i < seed; i++) {
+            if (has_exc && rc_decode_bit(&d, &m->is_exc[prev_exc])) {
+                out[i] = get_exception(&d, m);
+                q[i] = hold;
+                prev_exc = 1;
+                continue;
+            }
+            prev_exc = 0;
             uint64_t hi = rc_decode_direct(&d, 32);
             uint64_t lo = rc_decode_direct(&d, 32);
-            q[i] = (int64_t)((hi << 32) | lo);
+            q[i] = hold = (int64_t)((hi << 32) | lo);
             out[i] = (double)q[i] / POW10[k];
         }
 
         int prev_buck = 0;
         for (size_t i = seed; i < n; i++) {
+            if (has_exc && rc_decode_bit(&d, &m->is_exc[prev_exc])) {
+                out[i] = get_exception(&d, m);
+                q[i] = q[i - 1];
+                prev_exc = 1;
+                if (d.overflow) { free(q); free(m); return -1; }
+                continue;
+            }
+            prev_exc = 0;
             int ctx = prev_buck < TS_NCTX ? prev_buck : TS_NCTX - 1;
             uint64_t z;
             int b;

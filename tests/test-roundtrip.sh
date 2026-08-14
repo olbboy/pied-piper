@@ -70,6 +70,32 @@ check "repetitive text"     lz "$TD/repeat.txt"
 check "one-symbol block"    lz "$TD/onesym.bin"
 check "sensor data via lz"  lz "$TD/sensor.f64"
 
+# --- ts codec: shapes real telemetry actually takes ---
+python3 - "$TD" <<'EOF'
+import struct, sys, random, math
+td = sys.argv[1]
+rng = random.Random(21)
+# NaN gaps: a missing sample cannot be scaled to an integer
+v, out = 230.0, []
+for _ in range(60000):
+    v += rng.gauss(0, 0.05)
+    out.append(float("nan") if rng.random() < 0.05 else round(v, 2))
+open(td+"/nan-gaps.f64","wb").write(struct.pack("<%dd" % len(out), *out))
+# every sample non-finite: the exception channel carries the whole block
+out = [float("nan"), float("inf"), float("-inf")] * 5000
+open(td+"/all-exc.f64","wb").write(struct.pack("<%dd" % len(out), *out))
+# timestamp column beside a decimal column, interleaved
+ts, v, out = 1_700_000_000_000_000, 400.0, []
+for _ in range(30000):
+    ts += 1_000_000
+    v += rng.gauss(0, 0.05)
+    out += [float(ts), round(v, 2)]
+open(td+"/ts-micros.f64","wb").write(struct.pack("<%dd" % len(out), *out))
+EOF
+check "NaN gaps"            ts "$TD/nan-gaps.f64"
+check "all non-finite"      ts "$TD/all-exc.f64"
+check "timestamp interleave" ts "$TD/ts-micros.f64"
+
 # --- vid codec: Y4M and headerless raw, every chroma layout ---
 if command -v ffmpeg >/dev/null; then
     for FMT in yuv420p yuv422p yuv444p gray; do

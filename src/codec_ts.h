@@ -27,7 +27,15 @@
  * battery state-of-charge trace even with every level well adapted. */
 #define TS_ESCAPE 255
 
+/* Values that cannot join the integer stream: NaN, an infinity, or anything
+ * that will not survive the round trip through the chosen scale. One of them
+ * used to force the whole block into XOR mode, which on a trace with 5% NaN
+ * gaps meant 1.11x where gzip managed 5.27x. They now travel in a side channel
+ * and the integer stream holds the previous value across them, so the residuals
+ * either side stay small. */
 typedef struct {
+    rc_prob_t is_exc[2];            /* this sample is an exception */
+    rc_prob_t excb[8][256];         /* its raw bits, one tree per byte position */
     rc_prob_t zero[TS_NCTX];        /* residual is exactly zero */
     rc_prob_t sym[TS_NCTX][256];    /* 8-bit tree; 255 escapes to the bucket path */
     rc_prob_t buck[128];            /* 7-bit tree over the magnitude bucket */
