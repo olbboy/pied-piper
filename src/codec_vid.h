@@ -16,6 +16,10 @@
 #define VID_MAX_FRAMES 4096   /* frames per block; bounds the mode array */
 #define VID_MB_SIZE    16     /* motion-compensation block, luma pixels */
 #define VID_MV_RANGE   16     /* motion search half-range, luma pixels */
+
+/* Vectors are stored in HALF-PEL units: +-16 pixels is +-32 here, well inside
+ * int8. Real motion rarely lands on a whole pixel, and interpolating the
+ * reference to the half grid removes the edge a whole-pixel vector leaves. */
 /* Residual contexts. With Huffman each context cost a transmitted code-length
  * table, which capped the useful count at 8. An adaptive model transmits
  * nothing, so the only cost is memory and dilution, and the grid can be much

@@ -246,20 +246,60 @@ static size_t mb_count(const vid_geom_t *g) {
     return (size_t)mb_cols(g->w) * mb_rows(g->h);
 }
 
-/* Chroma planes ride the same vectors, halved on whichever axis is subsampled. */
+/* Chroma planes ride the same vectors, halved on whichever axis is subsampled.
+ * Vectors are in half-pel units, so the halving lands chroma on its own
+ * half-pel grid rather than losing precision. */
 static void mv_scale(const vid_geom_t *g, int *xs, int *ys) {
     *xs = (g->cw && g->cw < g->w) ? 2 : 1;
     *ys = (g->ch && g->ch < g->h) ? 2 : 1;
 }
 
-static uint32_t sad_block(const uint8_t *a, const uint8_t *b, int stride,
-                          int bw, int bh, uint32_t ceiling) {
+/* Half-pel sample from the reference. Bilinear with fixed integer rounding, so
+ * encoder and decoder land on the same byte: real motion rarely falls on a
+ * whole pixel, and a half-pel vector cuts the residual where a whole-pixel one
+ * leaves an edge behind.
+ *
+ * A sharper H.264-style 6-tap filter was tried here and came out slightly
+ * worse (14.516x against 14.544x) and 17% slower. Bilinear smooths, and so did
+ * the lossy encoder that produced the frames being coded; the sharper filter
+ * fights that, and its wider reach also shrinks the usable vector range near
+ * the frame edges. On genuinely raw camera footage the balance may differ. */
+static inline int mc_sample(const uint8_t *p, int stride, int fx, int fy) {
+    if (!fx) return fy ? (p[0] + p[stride] + 1) >> 1 : p[0];
+    if (!fy) return (p[0] + p[1] + 1) >> 1;
+    return (p[0] + p[1] + p[stride] + p[stride + 1] + 2) >> 2;
+}
+
+/* Split a half-pel vector into a whole-pixel origin and a phase, clamped so
+ * every read (including the +1 neighbour a phase needs) stays inside the plane.
+ * Encoder and decoder both go through here, so a clamp can never desynchronise
+ * them. */
+static void mv_split(int dh, int origin, int span, int limit, int *base, int *frac) {
+    int b = origin + (dh >> 1);     /* arithmetic shift floors, which is wanted */
+    int f = dh & 1;
+    if (b < 0) { b = 0; f = 0; }
+    if (b + span + f > limit) { b = limit - span; f = 0; }
+    if (b < 0) { b = 0; f = 0; }
+    *base = b; *frac = f;
+}
+
+static int mv_fits(int dh, int origin, int span, int limit) {
+    int b = origin + (dh >> 1), f = dh & 1;
+    return b >= 0 && b + span + f <= limit;
+}
+
+/* SAD against a possibly half-pel reference position. */
+static uint32_t sad_at(const uint8_t *cur, const uint8_t *prev, int w,
+                       int x0, int y0, int bw, int bh, int dxh, int dyh,
+                       uint32_t ceiling) {
+    int xi = x0 + (dxh >> 1), fx = dxh & 1;
+    int yi = y0 + (dyh >> 1), fy = dyh & 1;
     uint32_t s = 0;
     for (int y = 0; y < bh; y++) {
-        const uint8_t *pa = a + (size_t)y * stride;
-        const uint8_t *pb = b + (size_t)y * stride;
+        const uint8_t *pc = cur + (size_t)(y0 + y) * w + x0;
+        const uint8_t *pp = prev + (size_t)(yi + y) * w + xi;
         for (int x = 0; x < bw; x++) {
-            int d = (int)pa[x] - (int)pb[x];
+            int d = (int)pc[x] - mc_sample(pp + x, w, fx, fy);
             s += (uint32_t)(d < 0 ? -d : d);
         }
         if (s >= ceiling) return s;          /* abandon a losing candidate early */
@@ -267,32 +307,25 @@ static uint32_t sad_block(const uint8_t *a, const uint8_t *b, int stride,
     return s;
 }
 
-/* Log search: try the zero vector and the neighbours' vectors, then refine with
- * a shrinking cross. Cheap, and on real footage it lands within a pixel of what
- * an exhaustive search finds. */
+/* Whole-pixel log search seeded from the zero vector and the neighbours', then
+ * one pass over the eight surrounding half-pel positions. Vectors are returned
+ * and stored in HALF-PEL units throughout. */
 static vid_mv_t search_mb(const uint8_t *cur, const uint8_t *prev, int w, int h,
                           int x0, int y0, int bw, int bh,
                           vid_mv_t left, vid_mv_t up) {
-    int lo_x = -x0, hi_x = w - bw - x0;
-    int lo_y = -y0, hi_y = h - bh - y0;
-    if (lo_x < -VID_MV_RANGE) lo_x = -VID_MV_RANGE;
-    if (hi_x >  VID_MV_RANGE) hi_x =  VID_MV_RANGE;
-    if (lo_y < -VID_MV_RANGE) lo_y = -VID_MV_RANGE;
-    if (hi_y >  VID_MV_RANGE) hi_y =  VID_MV_RANGE;
+    int lim = 2 * VID_MV_RANGE;              /* search range in half-pel units */
 
-    const uint8_t *c = cur + (size_t)y0 * w + x0;
-    const uint8_t *p0 = prev + (size_t)y0 * w + x0;
-
-    vid_mv_t best = {0, 0};
-    uint32_t bestsad = sad_block(c, p0, w, bw, bh, UINT32_MAX);
+    int bx = 0, by = 0;                      /* whole-pixel stage, in pixels */
+    uint32_t bestsad = sad_at(cur, prev, w, x0, y0, bw, bh, 0, 0, UINT32_MAX);
 
     const vid_mv_t cand[2] = {left, up};
     for (int k = 0; k < 2; k++) {
-        int dx = cand[k].dx, dy = cand[k].dy;
-        if ((dx == 0 && dy == 0) || dx < lo_x || dx > hi_x || dy < lo_y || dy > hi_y)
-            continue;
-        uint32_t s = sad_block(c, p0 + (size_t)dy * w + dx, w, bw, bh, bestsad);
-        if (s < bestsad) { bestsad = s; best.dx = (int8_t)dx; best.dy = (int8_t)dy; }
+        int dx = cand[k].dx / 2, dy = cand[k].dy / 2;   /* neighbours are half-pel */
+        if ((dx == 0 && dy == 0) || dx * 2 < -lim || dx * 2 > lim ||
+            dy * 2 < -lim || dy * 2 > lim) continue;
+        if (!mv_fits(dx * 2, x0, bw, w) || !mv_fits(dy * 2, y0, bh, h)) continue;
+        uint32_t s = sad_at(cur, prev, w, x0, y0, bw, bh, dx * 2, dy * 2, bestsad);
+        if (s < bestsad) { bestsad = s; bx = dx; by = dy; }
     }
 
     static const int ox[4] = {-1, 1, 0, 0}, oy[4] = {0, 0, -1, 1};
@@ -300,17 +333,31 @@ static vid_mv_t search_mb(const uint8_t *cur, const uint8_t *prev, int w, int h,
         for (int round = 0; round < 3; round++) {
             int moved = 0;
             for (int k = 0; k < 4; k++) {
-                int dx = best.dx + ox[k] * step, dy = best.dy + oy[k] * step;
-                if (dx < lo_x || dx > hi_x || dy < lo_y || dy > hi_y) continue;
-                uint32_t s = sad_block(c, p0 + (size_t)dy * w + dx, w, bw, bh, bestsad);
-                if (s < bestsad) {
-                    bestsad = s; best.dx = (int8_t)dx; best.dy = (int8_t)dy; moved = 1;
-                }
+                int dx = bx + ox[k] * step, dy = by + oy[k] * step;
+                if (dx * 2 < -lim || dx * 2 > lim || dy * 2 < -lim || dy * 2 > lim)
+                    continue;
+                if (!mv_fits(dx * 2, x0, bw, w) || !mv_fits(dy * 2, y0, bh, h)) continue;
+                uint32_t s = sad_at(cur, prev, w, x0, y0, bw, bh, dx * 2, dy * 2, bestsad);
+                if (s < bestsad) { bestsad = s; bx = dx; by = dy; moved = 1; }
             }
             if (!moved) break;
         }
     }
-    return best;
+
+    int hx = bx * 2, hy = by * 2;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            if (!i && !j) continue;
+            int dxh = hx + i, dyh = hy + j;
+            if (dxh < -lim || dxh > lim || dyh < -lim || dyh > lim) continue;
+            if (!mv_fits(dxh, x0, bw, w) || !mv_fits(dyh, y0, bh, h)) continue;
+            uint32_t s = sad_at(cur, prev, w, x0, y0, bw, bh, dxh, dyh, bestsad);
+            if (s < bestsad) { bestsad = s; hx = dxh; hy = dyh; }
+        }
+    }
+
+    vid_mv_t out = { (int8_t)hx, (int8_t)hy };
+    return out;
 }
 
 static void estimate_motion(const uint8_t *cur, const uint8_t *prev,
@@ -342,20 +389,21 @@ static void plane_motion(uint8_t *cur, const uint8_t *prev, int w, int h,
             int bw = w - x0 < mb ? w - x0 : mb;
             int bh = h - y0 < mb ? h - y0 : mb;
             vid_mv_t v = mvs[my * cols + mx];
-            int dx = v.dx / xs, dy = v.dy / ys;
-            if (x0 + dx < 0) dx = -x0;
-            if (y0 + dy < 0) dy = -y0;
-            if (x0 + dx + bw > w) dx = w - bw - x0;
-            if (y0 + dy + bh > h) dy = h - bh - y0;
+            /* Chroma inherits the luma vector scaled by its subsampling factor.
+             * Both stay in half-pel units of their own plane, so 4:2:0 chroma
+             * ends up with the same effective precision as the luma. */
+            int xi, yi, fx, fy;
+            mv_split(v.dx / xs, x0, bw, w, &xi, &fx);
+            mv_split(v.dy / ys, y0, bh, h, &yi, &fy);
             for (int y = 0; y < bh; y++) {
                 size_t co = (size_t)(y0 + y) * w + x0;
-                size_t po = (size_t)(y0 + y + dy) * w + x0 + dx;
+                const uint8_t *pp = prev + (size_t)(yi + y) * w + xi;
                 if (forward)
                     for (int x = 0; x < bw; x++)
-                        res[co + x] = (uint8_t)(cur[co + x] - prev[po + x]);
+                        res[co + x] = (uint8_t)(cur[co + x] - mc_sample(pp + x, w, fx, fy));
                 else
                     for (int x = 0; x < bw; x++)
-                        cur[co + x] = (uint8_t)(prev[po + x] + res[co + x]);
+                        cur[co + x] = (uint8_t)(mc_sample(pp + x, w, fx, fy) + res[co + x]);
             }
         }
     }

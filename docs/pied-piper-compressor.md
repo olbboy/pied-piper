@@ -56,11 +56,11 @@ Chạy `make demo-video` để tái lập. So với FFV1 và x264-lossless, tứ
 | Nội dung (640×480 yuv420p, 5s) | pp -k vid | pp -k lz | FFV1 | x264 -qp 0 |
 |---|---:|---:|---:|---:|
 | Cảnh tĩnh, vùng chuyển động nhỏ | 246.10x | 294.95x | 126.10x | **320.96x** |
-| Chi tiết dày kiểu ảnh chụp | **4.15x** | 2.58x | 3.64x | **5.32x** |
-| Chi tiết + nhiễu cảm biến | 1.49x | 1.31x | **1.54x** | 1.53x |
+| Chi tiết dày kiểu ảnh chụp | **4.36x** | 2.58x | 3.64x | **5.32x** |
+| Chi tiết + nhiễu cảm biến | **1.54x** | 1.31x | **1.54x** | 1.53x |
 | MP4 H.264 đã nén | không áp dụng | 1.00x | không áp dụng | không áp dụng |
 
-Vị trí trung thực: hơn FFV1 gần 2 lần trên cảnh tĩnh và 14% trên ảnh chụp, thua 3% trên nhiễu, chạy nhanh hơn ở mọi lớp. x264 vẫn dẫn trên mọi lớp nội dung.
+Vị trí trung thực: hơn FFV1 gần 2 lần trên cảnh tĩnh và 20% trên ảnh chụp, ngang FFV1 trên nhiễu (nơi pp cũng vượt nhẹ x264), và chạy nhanh hơn ở mọi lớp. x264 vẫn dẫn trên hai lớp còn lại.
 
 Trên nội dung tổng hợp cực phẳng, `-k lz` có thể thắng `-k vid` vì nó tìm được chuỗi byte lặp y hệt giữa các frame mà predictor không thấy (cảnh tĩnh 294.95x so với 246.10x). Nếu nội dung là màn hình tĩnh hoặc render tổng hợp, hãy thử cả hai và giữ bên nhỏ hơn.
 
@@ -71,19 +71,23 @@ Trên nội dung tổng hợp cực phẳng, `-k lz` có thể thắng `-k vid` 
 | Công cụ | Kết quả | Tỷ lệ | Thời gian |
 |---|---:|---:|---:|
 | x264 -qp 0 | 204.489.322 B | **27.36x** | 6.3s |
-| **pp -k vid** | **396.503.501 B** | **14.11x** | 10.6s |
+| **pp -k vid** | **384.733.106 B** | **14.54x** | 9.6s |
 | FFV1 -level 3 | 774.771.832 B | 7.22x | 3.5s |
 | zstd -3 -T18 | 1.629.567.277 B | 3.43x | 1.0s |
 
-pp vượt FFV1 **95%**. x264 vẫn hơn pp 1,9 lần. RSS 466 MB trên file 5,21 GB, round-trip khớp từng bit.
+pp vượt FFV1 **101%**. x264 vẫn hơn pp 1,9 lần. RSS 466 MB trên file 5,21 GB, round-trip khớp từng bit.
 
-**Con số 14,11x bị thổi lên** vì nguồn đã qua nén lossy rồi giải ra: encoder H.264 ở 4,33 Mbps đã xóa phần lớn nhiễu tần số cao nên frame giải ra dễ dự đoán hơn raw camera thật nhiều. Đối chiếu với corpus có nhiễu cảm biến, pp chỉ đạt 1,49x. Cũng nên nhớ nén lossless đoạn này cho 378 MB trong khi chính nó ở dạng H.264 chỉ 11,0 MB, tức lớn hơn 34 lần. Lossless là để lưu trữ và làm trung gian sản xuất, không phải để phân phối.
+**Con số 14,54x bị thổi lên** vì nguồn đã qua nén lossy rồi giải ra: encoder H.264 ở 4,33 Mbps đã xóa phần lớn nhiễu tần số cao nên frame giải ra dễ dự đoán hơn raw camera thật nhiều. Đối chiếu với corpus có nhiễu cảm biến, pp chỉ đạt 1,54x. Cũng nên nhớ nén lossless đoạn này cho 367 MB trong khi chính nó ở dạng H.264 chỉ 11,0 MB, tức lớn hơn 33 lần. Lossless là để lưu trữ và làm trung gian sản xuất, không phải để phân phối.
 
 ### Codec làm gì
 
-Mỗi frame chọn một trong ba chế độ theo bit cost đo được. **SPATIAL** dùng predictor MED của JPEG-LS và FFV1: lấy `a` trái, `b` trên, `c` chéo trên-trái, nếu `c ≥ max(a,b)` thì đoán `min(a,b)`, nếu `c ≤ min(a,b)` thì đoán `max(a,b)`, còn lại đoán `a+b-c`. **TEMPORAL** lấy sai phân với frame trước **trong cùng block**, không bao giờ vượt ranh giới block, nên tính độc lập của block được giữ nguyên. **MOTION** chia frame thành macroblock 16×16, mỗi block tìm vector riêng trong frame trước (tầm ±16 pixel, log search khởi từ vector của block trái và trên), rồi lấy sai phân theo vector đó.
+Mỗi frame chọn một trong ba chế độ theo bit cost đo được. **SPATIAL** dùng predictor MED của JPEG-LS và FFV1: lấy `a` trái, `b` trên, `c` chéo trên-trái, nếu `c ≥ max(a,b)` thì đoán `min(a,b)`, nếu `c ≤ min(a,b)` thì đoán `max(a,b)`, còn lại đoán `a+b-c`. **TEMPORAL** lấy sai phân với frame trước **trong cùng block**, không bao giờ vượt ranh giới block, nên tính độc lập của block được giữ nguyên. **MOTION** chia frame thành macroblock 16×16, mỗi block tìm vector riêng trong frame trước, rồi lấy sai phân theo vector đó.
 
-Sai phân temporal chỉ đúng khi cảnh đứng yên; lia máy hoặc vật thể di chuyển làm nó vô dụng. Trên footage thật, thêm MOTION đưa tỷ lệ từ 11.64x lên 13.53x. Vector mã hóa bằng hiệu với block bên trái rồi zigzag, vì block cạnh nhau di chuyển cùng hướng nên hiệu dồn hết về 0. Chroma dùng chung vector, chia đôi trên trục nào bị subsample.
+Sai phân temporal chỉ đúng khi cảnh đứng yên; lia máy hoặc vật thể di chuyển làm nó vô dụng. Trên footage thật, thêm MOTION đưa tỷ lệ từ 11.64x lên 13.53x. Vector mã hóa bằng hiệu với block bên trái rồi zigzag, vì block cạnh nhau di chuyển cùng hướng nên hiệu dồn hết về 0.
+
+Vector ở đơn vị **nửa pixel**: tìm nguyên pixel trước bằng log search (tầm ±16 pixel, khởi từ vector của block trái và trên), rồi quét tám vị trí nửa pixel quanh kết quả. Chuyển động thật hiếm khi rơi đúng vào một pixel trọn vẹn, nên nội suy tham chiếu lên lưới nửa pixel xóa được cái viền mà vector nguyên pixel để lại. Trên footage thật điều này cho 14.11x lên **14.54x**, và còn **nhanh hơn** (10,6s xuống 9,6s) vì residual nhỏ hơn nghĩa là ít ký hiệu phải mã hóa hơn, bù thừa chi phí nội suy. Chroma dùng chung vector chia theo hệ số subsample, vẫn ở đơn vị nửa pixel của chính nó.
+
+Nội suy là bilinear với làm tròn số nguyên cố định để hai đầu ra cùng một byte. Bộ lọc 6-tap kiểu H.264 đã được thử và **tệ hơn** (14.516x so với 14.544x) đồng thời chậm hơn 17%: bilinear làm mượt, mà bộ encode lossy sinh ra các frame này cũng đã làm mượt sẵn, nên bộ lọc sắc hơn đi ngược đặc tính dữ liệu; tầm với rộng của nó còn thu hẹp vùng vector dùng được ở rìa khung hình. Trên footage camera raw thật thì cán cân có thể khác.
 
 Quyết định chế độ dựa trên **ước lượng entropy thật** của từng ứng viên: entropy order-0 của các literal cộng chi phí zero-run, chứ không phải tổng độ lớn residual. Khác biệt này quan trọng: dùng tổng độ lớn, bộ chọn lấy MOTION trên nội dung phẳng và gradient nơi kết quả mã hóa thực tế lại tệ hơn. Tìm kiếm chuyển động là bước đắt nhất nên nó bị bỏ qua khi frame đã mã hóa rẻ sẵn.
 
@@ -155,4 +159,4 @@ Round-trip luôn bit-exact, và CRC32 của toàn stream được kiểm trướ
 
 ## Lộ trình tiếp theo (chưa làm, tránh YAGNI)
 
-Bù chuyển động nửa pixel cho `vid` (thường cho 5 đến 10%, đổi lại phải nội suy) · lazy matching cho lz · cột timestamp int64 riêng cho ts · bindings Python · fuzzing (afl/libFuzzer) bắt buộc trước khi nhận input không tin cậy.
+Bù chuyển động một phần tư pixel và chia block nhỏ hơn cho `vid` · lazy matching cho lz · cột timestamp int64 riêng cho ts · bindings Python · fuzzing (afl/libFuzzer) bắt buộc trước khi nhận input không tin cậy.
