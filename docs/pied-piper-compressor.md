@@ -9,7 +9,7 @@ CLI `pp` nén/giải nén lossless, viết bằng C99 thuần (~2.100 dòng, kh�
 | Codec | Dữ liệu mục tiêu | Kỹ thuật |
 |---|---|---|
 | `ts` | Chuỗi float64 time-series (telemetry BESS/EMS/SCADA) | Decimal detection → scale int64 → delta hoặc delta-of-delta (chọn theo bit cost đo được) → zigzag → Huffman residual hoặc bucket varint (chọn theo cost); fallback XOR kiểu Gorilla cho dữ liệu không decimal |
-| `lz` | Byte tổng quát (text, binary) | LZSS hash-chain thích ứng + mã hóa entropy cả length lẫn distance kiểu deflate (length 4–65538, distance tới 4M, hai bảng canonical Huffman/block); fallback raw block cho dữ liệu không nén được |
+| `lz` | Byte tổng quát (text, binary) | LZSS hash-chain thích ứng, lazy matching, rep-distance; token mã hóa bằng range coder nhị phân thích ứng với context kiểu LZMA (literal theo byte trước, length và distance qua cây 6 bit); fallback raw block cho dữ liệu không nén được |
 | `vid` | Video raw planar (Y4M hoặc raw YUV không header) | Mỗi frame chọn một trong ba chế độ theo bit cost đo được: dự đoán MED (LOCO-I/JPEG-LS), sai phân temporal, hoặc bù chuyển động 16×16; residual mã hóa bằng range coder nhị phân thích ứng qua 32 context, có zero-run |
 
 ## Hai điều "middle-out" mua được, và cái giá của nó
@@ -46,8 +46,20 @@ Cái giá phải trả: không match xuyên block, nên dữ liệu có dư th�
 
 | Corpus | Loại | pp ratio | gzip | zstd -3 | pp Weissman |
 |---|---|---:|---:|---:|---:|
-| reports-text.dat | thật (repo này), markdown | **4.20x** | 3.14x | 3.98x | 1.36 |
-| sqlite-db.dat | thật (repo này), binary | **4.18x** | 3.89x | 4.28x | 0.95 |
+| reports-text.dat | thật (repo này), markdown | **4.42x** | 3.12x | 3.94x | 1.36 |
+| sqlite-db.dat | thật (repo này), binary | **4.64x** | 3.89x | 4.28x | 0.95 |
+
+### Dữ liệu đã nén sẵn: zip, mp4, jpeg
+
+| File | pp | gzip | zstd | xz -1 |
+|---|---:|---:|---:|---:|
+| zip 701 MB (blend + png) | 1.095x | 1.091x | 1.094x | 1.106x |
+| zip 135 MB (jpg) | 1.000x | 1.000x | 1.000x | 1.000x |
+| mp4 678 MB (H.264) | 1.001x | 1.001x | 1.001x | 1.001x |
+
+Mọi công cụ đều đứng ở ~1.0x, chênh nhau dưới 0,05%. Đây là kết quả đúng chứ không phải thất bại: dữ liệu đã là đầu ra của một entropy coder.
+
+**Nén thật một file zip đòi hỏi mở bung luồng deflate bên trong.** Đo trên một archive docx 7,5 MB: mở bung cho 20,4 MB XML, nén lại bằng `pp -k lz` ra 6,1 MB, tức **1,22x** so với 1,018x khi nén thẳng. Nhưng muốn lossless thì phải tái tạo lại đúng từng bit luồng deflate gốc, và cách thông thường là dò xem zlib ở level nào sinh ra đúng luồng đó. Đo trên 240 luồng thuộc ba archive thật: **tái tạo được 2, tức dưới 1%**. Các file này do những bộ deflate khác zlib sinh ra. Cách duy nhất chắc chắn là transcode chính bitstream deflate (giải nó thành token và bảng Huffman rồi mã hóa lại), đúng nhưng là một hệ con lớn. Chưa làm.
 
 ## Video: codec `vid`
 
