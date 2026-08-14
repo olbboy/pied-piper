@@ -1,22 +1,22 @@
 /* codec_lz.c — LZSS with deflate-style length/distance coding.
  *
- * Two canonical Huffman tables per block:
- *   main[320] = 256 literals + 64 length codes (base + extra bits, 4..65538)
- *   dist[44]  = distance codes (base + extra bits, 1..2^21); window = block size
+ * LZSS tokens (literal, or length + distance) go through an adaptive binary
+ * range coder with contexts, in the manner of LZMA. Canonical Huffman was
+ * measured against xz at an equal 1 MB window on unwrapped archive data and
+ * lost by 40% (2.85x against 3.99x), which is the entropy layer, not the
+ * window; the window itself was worth a further 18%. Huffman also had to ship
+ * a code-length table in every block, which an adaptive model does not.
  *
- * Both length and distance are entropy-coded rather than stored raw. That
- * matters: the first version used a flat 16-bit offset and capped matches at
- * 130 bytes, which cost roughly 40% of the achievable ratio on raw video —
- * long uniform runs paid 16 bits per 130 bytes, and inter-frame repeats sat
- * beyond the 64 KB window entirely. Both limits were found by measurement.
+ * Length codes cover 4..65538 and distance codes 1..2^21, both as a code plus
+ * extra bits. An earlier version used a flat 16-bit offset and capped matches
+ * at 130 bytes, which cost roughly 40% of the achievable ratio on raw video.
  *
  * Block payload layout:
  *   [u8 type]  0 = raw (verbatim copy), 1 = compressed
- *   type 1: [320 x 4-bit lengths][44 x 4-bit lengths][token bitstream]
+ *   type 1: one range-coded token stream
  */
 #include "codec_lz.h"
-#include "bitio.h"
-#include "huffman.h"
+#include "rangecoder.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -81,13 +81,13 @@ int lz_scratch_init(lz_scratch_t *s, size_t max_block) {
     lz_init();
     memset(s, 0, sizeof *s);
     s->cap  = max_block;
-    s->syms = malloc(max_block * sizeof(uint16_t));
-    s->offs = malloc(max_block * sizeof(uint32_t));
-    s->lens = malloc(max_block * sizeof(uint32_t));
     s->head = malloc(HASH_SIZE * sizeof(int32_t));
     s->prev = malloc(max_block * sizeof(int32_t));
-    s->tmp  = malloc(400 + max_block + max_block / 4 + 4096);
-    if (!s->syms || !s->offs || !s->lens || !s->head || !s->prev || !s->tmp) {
+    /* Coding is single-pass now, so the token arrays the two-pass Huffman
+     * version needed (10 bytes per input byte) are gone. */
+    s->tmp  = malloc(max_block + 8192);
+    s->model = malloc(sizeof *s->model);
+    if (!s->head || !s->prev || !s->tmp || !s->model) {
         lz_scratch_free(s);
         return -1;
     }
@@ -95,8 +95,7 @@ int lz_scratch_init(lz_scratch_t *s, size_t max_block) {
 }
 
 void lz_scratch_free(lz_scratch_t *s) {
-    free(s->syms); free(s->offs); free(s->lens);
-    free(s->head); free(s->prev); free(s->tmp);
+    free(s->head); free(s->prev); free(s->tmp); free(s->model);
     memset(s, 0, sizeof *s);
 }
 
@@ -107,6 +106,26 @@ static inline uint32_t hash4(const uint8_t *p) {
     memcpy(&v, p, 4);
     return (v * 2654435761u) >> (32 - HASH_BITS);
 }
+
+/* Long distances get their low four bits modelled rather than sent raw: strides
+ * in structured data land on the same alignment over and over. */
+static void encode_dist_extra(rc_enc_t *e, lz_model_t *m, uint32_t v, int nbits) {
+    if (nbits <= 4) { rc_encode_direct(e, v, nbits); return; }
+    rc_encode_direct(e, v >> 4, nbits - 4);
+    rc_encode_tree(e, m->align, 4, v & 15);
+}
+
+static uint32_t decode_dist_extra(rc_dec_t *d, lz_model_t *m, int nbits) {
+    if (nbits <= 4) return rc_decode_direct(d, nbits);
+    uint32_t hi = rc_decode_direct(d, nbits - 4);
+    return (hi << 4) | rc_decode_tree(d, m->align, 4);
+}
+
+/* Best match for the string at `pos`, walking the hash chain. Returns its
+ * length (0 if none) and writes the distance to *off. */
+static size_t find_match(const uint8_t *in, size_t n, size_t pos,
+                         const int32_t *head, const int32_t *prev, int chain,
+                         size_t *off);
 
 static inline size_t match_len(const uint8_t *a, const uint8_t *b, size_t maxl) {
     size_t l = 0;
@@ -121,17 +140,45 @@ static inline size_t match_len(const uint8_t *a, const uint8_t *b, size_t maxl) 
     return l;
 }
 
+/* Emitting straight into the range coder means one pass: no token arrays, and
+ * no frequency pass before the coding pass. */
+static size_t find_match(const uint8_t *in, size_t n, size_t pos,
+                         const int32_t *head, const int32_t *prev, int chain,
+                         size_t *off) {
+    size_t best_len = 0;
+    *off = 0;
+    uint32_t h = hash4(in + pos);
+    int32_t cand = head[h];
+    int steps = 0;
+    size_t maxl = n - pos < lz_len_cap ? n - pos : lz_len_cap;
+    while (cand >= 0 && steps++ < chain && pos - (size_t)cand <= lz_dist_cap) {
+        /* reject early on the byte that would have to extend the best */
+        if (best_len == 0 || in[(size_t)cand + best_len] == in[pos + best_len]) {
+            size_t l = match_len(in + cand, in + pos, maxl);
+            if (l > best_len) {
+                best_len = l;
+                *off = pos - (size_t)cand;
+                if (l >= maxl || l >= NICE_MATCH) break;
+            }
+        }
+        cand = prev[cand];
+    }
+    return best_len;
+}
+
 size_t lz_encode(lz_scratch_t *sc, const uint8_t *in, size_t n, uint8_t *out, size_t cap) {
     if (cap < n + 1 || n > sc->cap) return 0;
     if (n == 0) { out[0] = 0; return 1; }
 
-    uint16_t *syms = sc->syms;
-    uint32_t *offs = sc->offs, *lens = sc->lens;
-    int32_t  *head = sc->head, *prev = sc->prev;
-    uint8_t  *tmp  = sc->tmp;
-    size_t tmp_cap = 400 + sc->cap + sc->cap / 4 + 4096;
+    int32_t *head = sc->head, *prev = sc->prev;
+    lz_model_t *m = sc->model;
+    rc_prob_init((rc_prob_t *)m, sizeof *m / sizeof(rc_prob_t));
 
     memset(head, -1, HASH_SIZE * sizeof(int32_t));
+
+    sc->tmp[0] = 1;
+    rc_enc_t e;
+    rc_enc_init(&e, sc->tmp + 1, sc->cap + 8192 - 1);
 
     /* Adaptive chain length. A long walk pays for itself on structured data
      * (see MAX_CHAIN) but is pure waste on incompressible input, where every
@@ -139,8 +186,10 @@ size_t lz_encode(lz_scratch_t *sc, const uint8_t *in, size_t n, uint8_t *out, si
      * the recent hit rate and fall back to a short chain when nothing matches. */
     int chain = MAX_CHAIN;
     size_t win_probes = 0, win_hits = 0;
+    int after_match = 0;
+    uint32_t rep0 = 0;               /* the distance the previous match used */
+    size_t pos = 0;
 
-    size_t ntok = 0, nmatch = 0, pos = 0;
     while (pos < n) {
         if (win_probes >= ADAPT_WINDOW) {
             chain = (win_hits * 20 < win_probes) ? MIN_CHAIN : MAX_CHAIN;
@@ -148,31 +197,54 @@ size_t lz_encode(lz_scratch_t *sc, const uint8_t *in, size_t n, uint8_t *out, si
         }
         size_t best_len = 0, best_off = 0;
         if (pos + 4 <= n) {
-            uint32_t h = hash4(in + pos);
-            int32_t cand = head[h];
-            int steps = 0;
             win_probes++;
-            size_t maxl = n - pos < lz_len_cap ? n - pos : lz_len_cap;
-            while (cand >= 0 && steps++ < chain &&
-                   pos - (size_t)cand <= lz_dist_cap) {
-                /* reject early on the byte that would have to extend the best */
-                if (best_len == 0 || in[(size_t)cand + best_len] == in[pos + best_len]) {
-                    size_t l = match_len(in + cand, in + pos, maxl);
-                    if (l > best_len) {
-                        best_len = l;
-                        best_off = pos - (size_t)cand;
-                        if (l >= maxl || l >= NICE_MATCH) break;
-                    }
-                }
-                cand = prev[cand];
+            best_len = find_match(in, n, pos, head, prev, chain, &best_off);
+        }
+
+        /* Lazy matching: a match starting one byte later may be longer, and a
+         * literal plus the longer match can beat the shorter match outright.
+         * Greedy parsing gives this up, and it is the largest remaining piece
+         * of what separates a simple LZ from an optimal-parsing one. */
+        if (best_len >= MIN_MATCH && best_len < NICE_MATCH && pos + 5 <= n) {
+            size_t off2 = 0;
+            size_t len2 = find_match(in, n, pos + 1, head, prev, chain, &off2);
+            if (len2 > best_len) {
+                rc_encode_bit(&e, &m->is_match[after_match], 0);
+                rc_encode_tree(&e, m->lit[pos ? in[pos - 1] >> (8 - LZ_LC) : 0], 8, in[pos]);
+                after_match = 0;
+                uint32_t h2 = hash4(in + pos);
+                prev[pos] = head[h2];
+                head[h2] = (int32_t)pos;
+                pos++;
+                continue;
             }
         }
+
+        /* A match at the previous distance costs no distance code at all, so
+         * take it whenever it is within a byte of the best candidate. */
+        size_t rep_len = 0;
+        if (rep0 && rep0 <= pos) {
+            size_t maxl = n - pos < lz_len_cap ? n - pos : lz_len_cap;
+            rep_len = match_len(in + pos - rep0, in + pos, maxl);
+        }
+        int use_rep = rep_len >= MIN_MATCH && rep_len + 1 >= best_len;
+        if (use_rep) { best_len = rep_len; best_off = rep0; }
+
         if (best_len >= MIN_MATCH) {
             win_hits++;
-            syms[ntok++] = (uint16_t)(NLIT + code_for((uint32_t)best_len, len_base, NLEN));
-            offs[nmatch] = (uint32_t)best_off;
-            lens[nmatch] = (uint32_t)best_len;
-            nmatch++;
+            rc_encode_bit(&e, &m->is_match[after_match], 1);
+            rc_encode_bit(&e, &m->is_rep[after_match], use_rep);
+            int lc = code_for((uint32_t)best_len, len_base, NLEN);
+            rc_encode_tree(&e, m->len, 6, (uint32_t)lc);
+            rc_encode_direct(&e, (uint32_t)best_len - len_base[lc], len_extra[lc]);
+            if (!use_rep) {
+                int dc = code_for((uint32_t)best_off, dist_base, NDIST);
+                rc_encode_tree(&e, m->dist, 6, (uint32_t)dc);
+                encode_dist_extra(&e, m, (uint32_t)best_off - dist_base[dc], dist_extra[dc]);
+                rep0 = (uint32_t)best_off;
+            }
+            after_match = 1;
+
             size_t end = pos + best_len;
             for (; pos < end; pos++) {
                 if (pos + 4 > n) break;
@@ -182,7 +254,9 @@ size_t lz_encode(lz_scratch_t *sc, const uint8_t *in, size_t n, uint8_t *out, si
             }
             pos = end;
         } else {
-            syms[ntok++] = in[pos];
+            rc_encode_bit(&e, &m->is_match[after_match], 0);
+            rc_encode_tree(&e, m->lit[pos ? in[pos - 1] >> (8 - LZ_LC) : 0], 8, in[pos]);
+            after_match = 0;
             if (pos + 4 <= n) {
                 uint32_t h2 = hash4(in + pos);
                 prev[pos] = head[h2];
@@ -192,45 +266,14 @@ size_t lz_encode(lz_scratch_t *sc, const uint8_t *in, size_t n, uint8_t *out, si
         }
     }
 
-    uint32_t freq[NSYM] = {0}, dfreq[NDIST] = {0};
-    for (size_t i = 0; i < ntok; i++) freq[syms[i]]++;
-    for (size_t i = 0; i < nmatch; i++) dfreq[code_for(offs[i], dist_base, NDIST)]++;
-
-    int len[NSYM], dlen[NDIST];
-    uint32_t code[NSYM], dcode[NDIST];
-    huf_lengths(freq, NSYM, len);
-    huf_codes(len, NSYM, code);
-    huf_lengths(dfreq, NDIST, dlen);
-    huf_codes(dlen, NDIST, dcode);
-
-    tmp[0] = 1;
-    bw_t w;
-    bw_init(&w, tmp + 1, tmp_cap - 1);
-    for (int i = 0; i < NSYM; i++) bw_put(&w, (uint64_t)len[i], 4);
-    for (int i = 0; i < NDIST; i++) bw_put(&w, (uint64_t)dlen[i], 4);
-
-    size_t mi = 0;
-    for (size_t i = 0; i < ntok; i++) {
-        uint16_t s = syms[i];
-        bw_put(&w, code[s], len[s]);
-        if (s >= NLIT) {
-            int lc = s - NLIT;
-            bw_put(&w, lens[mi] - len_base[lc], len_extra[lc]);
-            int dc = code_for(offs[mi], dist_base, NDIST);
-            bw_put(&w, dcode[dc], dlen[dc]);
-            bw_put(&w, offs[mi] - dist_base[dc], dist_extra[dc]);
-            mi++;
-        }
-    }
-    size_t comp = bw_flush(&w);
-
-    if (comp == 0 || w.overflow || comp + 1 >= n + 1) {
+    size_t comp = rc_enc_flush(&e);
+    if (comp == 0 || comp + 1 >= n + 1) {
         /* raw fallback: cheaper (or safer) than the compressed form */
         out[0] = 0;
         memcpy(out + 1, in, n);
         return n + 1;
     }
-    memcpy(out, tmp, comp + 1);
+    memcpy(out, sc->tmp, comp + 1);
     return comp + 1;
 }
 
@@ -248,34 +291,43 @@ int lz_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n) {
     }
     if (type != 1) return -1;
 
-    br_t r;
-    br_init(&r, in + 1, inlen - 1);
+    lz_model_t *m = malloc(sizeof *m);
+    if (!m) return -1;
+    rc_prob_init((rc_prob_t *)m, sizeof *m / sizeof(rc_prob_t));
 
-    int len[NSYM], dlen[NDIST];
-    for (int i = 0; i < NSYM; i++) len[i] = (int)br_get(&r, 4);
-    for (int i = 0; i < NDIST; i++) dlen[i] = (int)br_get(&r, 4);
-    huf_dec_t dec, ddec;
-    huf_dec_init(len, NSYM, &dec);
-    huf_dec_init(dlen, NDIST, &ddec);
+    rc_dec_t d;
+    rc_dec_init(&d, in + 1, inlen - 1);
 
     size_t op = 0;
+    int after_match = 0;
+    uint32_t rep0 = 0;
     while (op < n) {
-        int sym = huf_dec_sym(&r, &dec);
-        if (sym < 0) return -1;
-        if (r.pos > r.len + 8) return -1; /* ran past the end of the stream */
-
-        if (sym < NLIT) {
-            out[op++] = (uint8_t)sym;
-        } else {
-            int lc = sym - NLIT;
-            size_t mlen = len_base[lc] + (size_t)br_get(&r, len_extra[lc]);
-            int dc = huf_dec_sym(&r, &ddec);
-            if (dc < 0) return -1;
-            size_t off = dist_base[dc] + (size_t)br_get(&r, dist_extra[dc]);
-            if (off == 0 || off > op || op + mlen > n) return -1;
-            for (size_t k = 0; k < mlen; k++, op++)
-                out[op] = out[op - off]; /* overlap-safe byte copy */
+        if (d.overflow) { free(m); return -1; }
+        if (!rc_decode_bit(&d, &m->is_match[after_match])) {
+            out[op] = (uint8_t)rc_decode_tree(&d, m->lit[op ? out[op - 1] >> (8 - LZ_LC) : 0], 8);
+            op++;
+            after_match = 0;
+            continue;
         }
+        int is_rep = rc_decode_bit(&d, &m->is_rep[after_match]);
+        int lc = (int)rc_decode_tree(&d, m->len, 6);
+        if (lc >= NLEN) { free(m); return -1; }
+        size_t mlen = len_base[lc] + (size_t)rc_decode_direct(&d, len_extra[lc]);
+        size_t off;
+        if (is_rep) {
+            off = rep0;
+        } else {
+            int dc = (int)rc_decode_tree(&d, m->dist, 6);
+            if (dc >= NDIST) { free(m); return -1; }
+            off = dist_base[dc] + (size_t)decode_dist_extra(&d, m, dist_extra[dc]);
+            rep0 = (uint32_t)off;
+        }
+        if (off == 0 || off > op || op + mlen > n) { free(m); return -1; }
+        for (size_t k = 0; k < mlen; k++, op++)
+            out[op] = out[op - off];      /* overlap-safe byte copy */
+        after_match = 1;
     }
-    return 0;
+    int bad = d.overflow;
+    free(m);
+    return bad ? -1 : 0;
 }

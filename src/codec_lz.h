@@ -11,20 +11,40 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rangecoder.h"
 
 /* +1 type byte; raw fallback caps expansion. */
 static inline size_t lz_max_comp_size(size_t n) {
     return n + 16;
 }
 
+/* Adaptive models, reset per block so blocks stay independent.
+ * The literal context is the top LZ_LC bits of the previous byte, which is what
+ * makes text and structured binary predictable; the match flag is conditioned
+ * on whether the previous token was itself a match.
+ *
+ * A repeat flag lets a match reuse the previous distance without coding it at
+ * all. Structured data returns to the same stride constantly - record rows,
+ * pixel rows, repeated XML tags - and paying for that distance every time is
+ * most of what separated this coder from LZMA. */
+#define LZ_LC       4                  /* literal context bits */
+#define LZ_NLITCTX  (1 << LZ_LC)
+
+typedef struct {
+    rc_prob_t is_match[2];
+    rc_prob_t is_rep[2];               /* reuse of the previous distance */
+    rc_prob_t lit[LZ_NLITCTX][256];
+    rc_prob_t len[64];                 /* 6-bit tree over length codes */
+    rc_prob_t dist[64];                /* 6-bit tree over distance codes */
+    rc_prob_t align[16];               /* low 4 bits of a long distance */
+} lz_model_t;
+
 typedef struct {
     size_t    cap;    /* largest block these buffers can serve */
-    uint16_t *syms;   /* token stream (literal or length code) */
-    uint32_t *offs;   /* match offsets, one per match token */
-    uint32_t *lens;   /* match lengths, parallel to offs */
     int32_t  *head;   /* hash heads */
     int32_t  *prev;   /* hash chains */
     uint8_t  *tmp;    /* staging for the compressed form */
+    lz_model_t *model;
 } lz_scratch_t;
 
 /* Builds the length/distance code tables. Idempotent; call once from the main
