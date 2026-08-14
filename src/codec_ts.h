@@ -33,8 +33,16 @@
  * gaps meant 1.11x where gzip managed 5.27x. They now travel in a side channel
  * and the integer stream holds the previous value across them, so the residuals
  * either side stay small. */
+/* Every level of a binary tree carries its own estimation error, and they
+ * compound along the path. Measured on a grid-frequency trace, an 8-level walk
+ * spent 2.496 bits where the symbol's own entropy was 2.374, a 5% surcharge
+ * bought entirely by tree depth. Small values take a 4-level tree instead and
+ * escape into the wide one only when they have to. */
+#define TS_SMALL 15                 /* 4-bit tree covers 1..14, 15 escapes */
+
 typedef struct {
     rc_prob_t is_exc[2];            /* this sample is an exception */
+    rc_prob_t sym4[TS_NCTX][16];    /* 4-bit tree over the common small values */
     rc_prob_t excb[8][256];         /* its raw bits, one tree per byte position */
     rc_prob_t zero[TS_NCTX];        /* residual is exactly zero */
     rc_prob_t sym[TS_NCTX][256];    /* 8-bit tree; 255 escapes to the bucket path */

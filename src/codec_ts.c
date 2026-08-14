@@ -216,7 +216,11 @@ size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) 
             int ctx = prev_buck < TS_NCTX ? prev_buck : TS_NCTX - 1;
             rc_encode_bit(&e, &m->zero[ctx], z == 0);
             uint32_t sym = z < TS_ESCAPE ? (uint32_t)z : TS_ESCAPE;
-            if (z != 0) rc_encode_tree(&e, m->sym[ctx], 8, sym);
+            if (z != 0) {
+                uint32_t lo = z < TS_SMALL ? (uint32_t)z : TS_SMALL;
+                rc_encode_tree(&e, m->sym4[ctx], 4, lo);
+                if (lo == TS_SMALL) rc_encode_tree(&e, m->sym[ctx], 8, sym);
+            }
             if (z != 0 && sym == TS_ESCAPE) {
                 rc_encode_tree(&e, m->buck, 7, (uint32_t)b);
                 uint64_t rest = z & (((uint64_t)1 << (b - 1)) - 1);
@@ -339,7 +343,9 @@ int ts_decode_f64(const uint8_t *in, size_t inlen, double *out, size_t n) {
             if (rc_decode_bit(&d, &m->zero[ctx])) {
                 z = 0; b = 0;
             } else {
-            uint32_t sym = rc_decode_tree(&d, m->sym[ctx], 8);
+            uint32_t lo = rc_decode_tree(&d, m->sym4[ctx], 4);
+            uint32_t sym = lo;
+            if (lo == TS_SMALL) sym = rc_decode_tree(&d, m->sym[ctx], 8);
             if (d.overflow) { free(q); free(m); return -1; }
             if (sym < TS_ESCAPE) {
                 z = sym;

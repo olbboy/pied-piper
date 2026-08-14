@@ -48,7 +48,7 @@ static int rc_prices_ready = 0;
 void rc_price_init(void) {
     if (rc_prices_ready) return;
     for (uint32_t i = 0; i <= RC_PRICE_SLOTS; i++) {
-        double p = ((double)i * (1 << RC_PRICE_SHIFT) + (1 << (RC_PRICE_SHIFT - 1)))
+        double p = ((double)i * (1 << RC_PRICE_IDX) + (1 << (RC_PRICE_IDX - 1)))
                  / (double)RC_MODEL_TOTAL;
         if (p <= 0.0) p = 1.0 / RC_MODEL_TOTAL;
         if (p >= 1.0) p = 1.0 - 1.0 / RC_MODEL_TOTAL;

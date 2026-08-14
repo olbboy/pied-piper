@@ -37,13 +37,13 @@ Cái giá phải trả: không match xuyên block, nên dữ liệu có dư th�
 
 | Corpus | Nguồn gốc | pp ratio | gzip | zstd -3 |
 |---|---|---:|---:|---:|
-| sensor-resting.f64 | cảm biến đứng yên | **2006.02x** | 545.55x | 867.40x |
-| battery-soc.f64 | SoC pin | **147.24x** | 27.87x | 33.27x |
-| historian-timestamped.f64 | cột timestamp + 3 cảm biến | **20.17x** | 4.62x | 4.40x |
-| grid-freq.f64 | tần số lưới | **19.87x** | 9.95x | 7.61x |
-| scada-interleaved.f64 | 4 cột xen kẽ | **17.61x** | 5.86x | 6.06x |
-| sensor-nan-gaps.f64 | 5% mẫu mất, ghi NaN | **13.58x** | 5.25x | 5.30x |
-| pv-power.f64 | công suất PV | **10.44x** | 4.90x | 4.39x |
+| sensor-resting.f64 | cảm biến đứng yên | **2034.07x** | 545.55x | 867.40x |
+| battery-soc.f64 | SoC pin | **150.25x** | 27.87x | 33.27x |
+| grid-freq.f64 | tần số lưới | **20.36x** | 9.95x | 7.61x |
+| historian-timestamped.f64 | cột timestamp + 3 cảm biến | **20.27x** | 4.62x | 4.40x |
+| scada-interleaved.f64 | 4 cột xen kẽ | **17.42x** | 5.86x | 6.06x |
+| sensor-nan-gaps.f64 | 5% mẫu mất, ghi NaN | **13.68x** | 5.25x | 5.30x |
+| pv-power.f64 | công suất PV | **10.38x** | 4.90x | 4.39x |
 | noise-worstcase.f64 | adversarial | 1.14x | 1.06x | 1.06x |
 
 Tất cả đều synthetic, có nhãn mô hình trong `MANIFEST.json`.
@@ -74,9 +74,22 @@ Nhưng có một bẫy thật ở đây. Bản đầu của tôi chọn scale b�
 
 Ghi lại để khỏi làm lại. Cho mọi residual đi qua cây bucket trước: mất 2,5% trên grid-freq, vì cây bucket tính bảy quyết định nhị phân chỉ để nói "đây là số nhỏ". Bỏ cờ zero riêng, để zero đi qua cây 8 bit: mất 4% trên battery-soc. Dùng ước lượng entropy order-0 để chọn stride và bậc hiệu: **tệ hơn** (battery-soc 142.7x so với 147.2x), vì entropy không nhìn thấy thứ context model làm được với zero-run, nên nó định giá thấp đúng cái mode sinh ra zero-run.
 
-### Chỗ codec này còn thua bản Huffman
+### Độ sâu cây là thứ phải trả tiền
 
-`grid-freq` 19.87x so với 20.29x. Dữ liệu đó chỉ có 19 giá trị delta khác nhau, phân bố mượt và dừng. Bảng Huffman được khớp hai lượt vào đúng thống kê của block, còn mô hình thích ứng phải học online. 2% là giá của việc bỏ bảng, và nó đổi lấy 144% trên battery-soc.
+`grid-freq` từng là chỗ duy nhất bản range coder thua Huffman (19.87x so với 20.29x). Truy nguyên bằng cách đo thẳng bit đi đâu, chứ không đoán:
+
+| | bit/mẫu |
+|---|---:|
+| entropy order-0 của residual | 3.084 |
+| cờ zero thực chi | 0.722 |
+| cây ký hiệu thực chi | 2.496 |
+| lý tưởng cho phần ký hiệu | 2.374 |
+
+Cây tốn dư 5%. Không phải chi phí học, không phải tốc độ thích ứng (quét `RC_MOVE_BITS` xác nhận 5 đã tối ưu), cũng không phải context (đo entropy có điều kiện: thêm dấu residual trước chỉ đáng 0,02%). **Là độ sâu cây**: mỗi trong tám tầng mang sai số ước lượng riêng và chúng cộng dồn dọc đường đi.
+
+Giá trị nhỏ nay đi qua cây 4 tầng và chỉ thoát sang cây rộng khi buộc phải. `grid-freq` lên **20.36x**, vượt bản Huffman. Quét độ rộng cây từ 3 đến 6 bit cho thấy 4 là điểm cân bằng; chênh lệch giữa các lựa chọn dưới 1%.
+
+Một phát hiện phụ trong lúc truy nguyên: **bảng giá của range coder ước lượng thấp 2,6%** so với logarit chính xác, vì logarit dốc đúng ở vùng mà một mô hình đã thích ứng dành phần lớn thời gian. Bảng nay được đánh chỉ số mịn gấp bốn. Nó không đổi kết quả của optimal parser trong `lz` (parser chỉ so sánh tương đối) nhưng một hàm giá sai là cái bẫy ngầm cho bất kỳ ai mở rộng parser sau này.
 
 ### Dữ liệu tổng quát (codec lz)
 
