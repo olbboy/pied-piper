@@ -726,11 +726,17 @@ size_t vid_encode(vid_scratch_t *s, const uint8_t *in, size_t n,
      * blank block sails past VID_FLAT_RATIO, but temporal beats the field there
      * by such a distance that no scorer would call it differently, and pricing
      * it is pure waste — measured at 4s a block on a 1080p clip whose blank
-     * stretches doubled the whole encode. Prices can only matter where the
-     * estimate could not separate the top two candidates: across 1754 measured
-     * frames, on both flat and photographic content, every decision prices
-     * changed had a margin under 15%. A single-frame block has no mode to
-     * choose at all. */
+     * stretches doubled the whole encode.
+     *
+     * VID_TIE_MARGIN is where that waste stops. Swept over seven content
+     * classes — static scene, screen capture, 3D render, promo video, dense
+     * detail, sensor noise, 1080p60 gameplay — every threshold at or above 20%
+     * gave byte-identical output for up to 2.8x the encode time, and every
+     * threshold below it gave back bytes. Prices do flip the odd decision at a
+     * far wider margin than this (one clip flips at 93%), so the rule is not
+     * that a decisive estimate is always right; it is that no flip past 20% has
+     * ever made an output smaller. A single-frame block has no mode to choose
+     * at all. */
     if (predicted && nframes > 1 && closest < VID_TIE_MARGIN
         && predicted < n / VID_FLAT_RATIO) {
         memcpy(out, s->tmp, predicted);        /* park the first attempt */

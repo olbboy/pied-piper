@@ -181,7 +181,7 @@ Việc còn lại là đừng tốn thời gian đó ở chỗ vô ích. Lượt
 - Block đã nén qua 64x, tức đang ở vùng phẳng — cùng ngưỡng mà ứng viên `lz` dùng.
 - Ước lượng **không phân định được**: hai ứng viên tốt nhất của ít nhất một frame chênh nhau dưới 20%.
 
-Điều kiện thứ hai mới là điều kiện quan trọng, và nó đến từ đo đạc. Chỉ có điều kiện thứ nhất thì trên footage thật cổng vẫn mở ở 19 trên 180 block — những đoạn intro gần như trống, nén 1400x — và ở cả 19 block giá cho ra **đúng cùng kích thước** trong khi ngốn thêm 4 giây mỗi block, đủ để nhân đôi thời gian nén cả file. Lý do rõ khi nhìn số: ở đoạn trống, TEMPORAL thắng cách biệt quá xa nên không thước đo nào lật nổi. Chấm 1754 frame trên cả hai loại nội dung, **mọi** quyết định mà giá lật đều có biên dưới 15%. Ngoài vùng biên đó, lượt giá là công đổ đi.
+Điều kiện thứ hai mới là điều kiện quan trọng, và nó đến từ đo đạc. Chỉ có điều kiện thứ nhất thì trên footage thật cổng vẫn mở ở 19 trên 180 block — những đoạn intro gần như trống, nén 1400x — và ở cả 19 block giá cho ra **đúng cùng kích thước** trong khi ngốn thêm 4 giây mỗi block, đủ để nhân đôi thời gian nén cả file. Lý do rõ khi nhìn số: ở đoạn trống, TEMPORAL thắng cách biệt quá xa nên không thước đo nào lật nổi.
 
 Đo sau khi có cả hai cổng:
 
@@ -192,6 +192,24 @@ Việc còn lại là đừng tốn thời gian đó ở chỗ vô ích. Lượt
 | Chi tiết + nhiễu | 1.539x | 1.539x (byte y hệt) | không đổi |
 | LCK 1080p60, cửa sổ có intro | 16.887x | 16.887x (byte y hệt) | 15,8s → 15,9s |
 | LCK 1080p60, cửa sổ giữa trận | 9.611x | 9.611x (byte y hệt) | 12,6s → 13,1s |
+| Screen capture 1080p30 | 137.088x | 137.088x (byte y hệt) | 2,23s → 2,19s |
+| Render 3D 2048², 24fps | 12.208x | 12.208x (byte y hệt) | không đổi |
+| Video quảng bá 1080p25 | 33.281x | **33.332x** | 1,64s → 1,73s |
+
+#### Ngưỡng 20% được quét lại trên corpus thứ ba
+
+Ngưỡng ban đầu đặt theo một quan sát **sai**: rằng mọi quyết định giá lật đều có biên dưới 15%. Corpus thứ ba bác bỏ điều đó — clip quảng bá có 7 lần lật với biên tới 93%. Nhưng quét thẳng ngưỡng cho thấy con số 20 vẫn đúng, chỉ vì lý do khác:
+
+| Ngưỡng | Cảnh tĩnh | Quảng bá | Screen capture | LCK có intro |
+|---|---:|---:|---:|---:|
+| 5% | 274.065 B | 23.349.222 B | — | — |
+| 10% | 274.065 B | 23.329.505 B | — | — |
+| 15% | 274.065 B | 23.329.505 B | — | — |
+| **20%** | **274.065 B** | **23.328.756 B** | 2,19s | 15,6s |
+| 40% | 274.065 B | 23.328.756 B | 2,19s | 15,6s |
+| bỏ cổng | 274.065 B | 23.328.756 B | 6,11s | 31,8s |
+
+Dưới 20% thì **mất byte**, trên 20% thì **không được byte nào** mà tốn tới 2,8 lần thời gian. Ngưỡng nằm đúng góc của đường cong. Nên phát biểu đúng không phải "ước lượng phân định rõ thì luôn đúng" — mà là **chưa lần lật nào ngoài biên 20% làm output nhỏ đi**, trên bảy lớp nội dung đã đo.
 
 Bài học vẫn giữ nguyên, chỉ rõ hơn một tầng: **quyết định chế độ và quyết định parse là hai bài toán khác nhau.** Parser của `lz` so sánh nhiều lựa chọn nhỏ dưới một mô hình gần như đứng yên giữa chúng, nên giá thật đúng là thứ cần dùng ở đó. Quyết định chế độ so sánh nguyên frame với thống kê khác hẳn nhau, và ở đó thước đo tự chứa là tín hiệu bền hơn — **trừ khi nó không phân định được**, và đó đúng là lúc đáng hỏi ý kiến thứ hai.
 
