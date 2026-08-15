@@ -209,7 +209,32 @@ Ngưỡng ban đầu đặt theo một quan sát **sai**: rằng mọi quyết �
 | 40% | 274.065 B | 23.328.756 B | 2,19s | 15,6s |
 | bỏ cổng | 274.065 B | 23.328.756 B | 6,11s | 31,8s |
 
-Dưới 20% thì **mất byte**, trên 20% thì **không được byte nào** mà tốn tới 2,8 lần thời gian. Ngưỡng nằm đúng góc của đường cong. Nên phát biểu đúng không phải "ước lượng phân định rõ thì luôn đúng" — mà là **chưa lần lật nào ngoài biên 20% làm output nhỏ đi**, trên bảy lớp nội dung đã đo.
+Dưới 20% thì **mất byte**, trên 20% thì **không được byte nào** mà tốn tới 2,8 lần thời gian, trên bảy lớp nội dung đã đo.
+
+#### Lớp thứ tám: có lật ngoài biên thật
+
+Phát biểu "chưa lần lật nào ngoài biên làm output nhỏ đi" cũng **sai**, và lần này sai vì có phản ví dụ dựng được. Tìm bằng cách quét tham số đúng cơ chế mà entropy order-0 mù: residual dồn cụm trong không gian. Nền tĩnh cộng một vùng gradient lớn trôi chậm:
+
+```bash
+ffmpeg -f lavfi -i "color=c=0x203040:size=1280x720:rate=30" \
+  -f lavfi -i "gradients=s=560x315:r=30:speed=0.05" \
+  -filter_complex "[0:v][1:v]overlay=100:100" -t 4 -pix_fmt yuv420p drift.y4m
+```
+
+Clip này có ba block giá thắng ở biên 20, 24, 27 — ngoài cổng. Bỏ cổng biên cho 185.72x lên 187.71x, tức **1,06%** đang bị bỏ lại. Hai biến thể kích thước khác cho 0,85% và 0,09%.
+
+Nhưng **không ngưỡng vô hướng nào lấy được chỗ đó**, vì các miền chồng lên nhau:
+
+| Nhóm block | Dải closest |
+|---|---|
+| Thắng ngoài biên (drift) | 20–31 |
+| Lãng phí, video quảng bá | 22–41 |
+| Lãng phí, screen capture | 57–98 |
+| Lãng phí, gameplay đoạn trống | 97–99 |
+
+Nới lên 35 lấy được phần lớn số byte đó, nhưng tốn **+60%** thời gian nén trên cửa sổ quảng bá có block gần hoà trong đúng dải đó (0,25s lên 0,40s), mà không được byte nào ở đấy. Nới lên 50 lấy nốt phần còn lại và tốn 2,3 lần thời gian trên cùng nội dung đó.
+
+Giữ 20. Phần bỏ lại là **thời gian mua byte ở lớp hiếm, trả bằng thời gian ở lớp thường**, và nhờ luật giữ-bên-nhỏ-hơn nên nó chỉ là cơ hội bỏ lỡ, không bao giờ là byte mất đi.
 
 Bài học vẫn giữ nguyên, chỉ rõ hơn một tầng: **quyết định chế độ và quyết định parse là hai bài toán khác nhau.** Parser của `lz` so sánh nhiều lựa chọn nhỏ dưới một mô hình gần như đứng yên giữa chúng, nên giá thật đúng là thứ cần dùng ở đó. Quyết định chế độ so sánh nguyên frame với thống kê khác hẳn nhau, và ở đó thước đo tự chứa là tín hiệu bền hơn — **trừ khi nó không phân định được**, và đó đúng là lúc đáng hỏi ý kiến thứ hai.
 
