@@ -213,7 +213,22 @@ static void frame_spatial_inv(uint8_t *f, const vid_geom_t *g, const uint8_t *re
  * them. A plain sum of magnitudes is not good enough here, because it ignores
  * both the run codes and how concentrated the distribution is; using it, the
  * mode decision picked motion compensation on flat and gradient content where
- * the coded result was measurably worse (gradient 22.8x fell to 13.8x). */
+ * the coded result was measurably worse (gradient 22.8x fell to 13.8x).
+ *
+ * Scoring candidates with the range coder's own prices instead was tried in
+ * four forms: against the live model, against a fresh model with adaptation,
+ * the same with the vector field charged flat, and against a copy of the live
+ * model with adaptation. All four landed on 14.30x for 5.21 GB of real 1080p
+ * footage where this estimate reaches 14.54x, and cost 62% more encode time.
+ * One synthetic static scene did improve, 246x to 252x, but not enough to pay
+ * for the rest.
+ *
+ * The lesson is that a MODE decision and a PARSE decision are different
+ * problems. The lz parser compares many small alternatives under a model that
+ * barely moves between them, and live prices are exactly right there. A mode
+ * decision compares whole frames whose statistics differ wildly, and a
+ * self-contained measure of a candidate's own statistics turns out to be the
+ * more robust signal. */
 static uint64_t estimate_bits(const uint8_t *res, size_t n) {
     uint32_t freq[256] = {0};
     uint64_t runs = 0, lits = 0;

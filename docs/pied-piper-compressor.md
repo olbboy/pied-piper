@@ -170,7 +170,11 @@ Vector ở đơn vị **nửa pixel**: tìm nguyên pixel trước bằng log se
 
 Nội suy là bilinear với làm tròn số nguyên cố định để hai đầu ra cùng một byte. Bộ lọc 6-tap kiểu H.264 đã được thử và **tệ hơn** (14.516x so với 14.544x) đồng thời chậm hơn 17%: bilinear làm mượt, mà bộ encode lossy sinh ra các frame này cũng đã làm mượt sẵn, nên bộ lọc sắc hơn đi ngược đặc tính dữ liệu; tầm với rộng của nó còn thu hẹp vùng vector dùng được ở rìa khung hình. Trên footage camera raw thật thì cán cân có thể khác.
 
-Quyết định chế độ dựa trên **ước lượng entropy thật** của từng ứng viên: entropy order-0 của các literal cộng chi phí zero-run, chứ không phải tổng độ lớn residual. Khác biệt này quan trọng: dùng tổng độ lớn, bộ chọn lấy MOTION trên nội dung phẳng và gradient nơi kết quả mã hóa thực tế lại tệ hơn. Tìm kiếm chuyển động là bước đắt nhất nên nó bị bỏ qua khi frame đã mã hóa rẻ sẵn.
+Quyết định chế độ dựa trên **ước lượng entropy** của từng ứng viên: entropy order-0 của các literal cộng chi phí zero-run, chứ không phải tổng độ lớn residual. Khác biệt này quan trọng: dùng tổng độ lớn, bộ chọn lấy MOTION trên nội dung phẳng và gradient nơi kết quả mã hóa thực tế lại tệ hơn. Tìm kiếm chuyển động là bước đắt nhất nên nó bị bỏ qua khi frame đã mã hóa rẻ sẵn.
+
+Dùng thẳng bảng giá của range coder để chấm điểm ứng viên đã được thử **bốn cách**: trên mô hình đang chạy, trên mô hình sạch có thích ứng dọc đường, cũng vậy nhưng tính phẳng cho trường vector, và trên bản sao mô hình đang chạy có thích ứng. Cả bốn đều ra 14.30x trên 5,21 GB footage 1080p thật nơi ước lượng entropy đạt 14.54x, đồng thời tốn thêm 62% thời gian nén. Một ca cảnh tĩnh tổng hợp có cải thiện (246x lên 252x) nhưng không đủ bù.
+
+Bài học: **quyết định chế độ và quyết định parse là hai bài toán khác nhau.** Parser của `lz` so sánh nhiều lựa chọn nhỏ dưới một mô hình gần như đứng yên giữa chúng, nên giá thật đúng là thứ cần dùng ở đó. Quyết định chế độ so sánh nguyên frame với thống kê khác hẳn nhau, và một thước đo tự chứa về thống kê của chính ứng viên hoá ra là tín hiệu bền hơn.
 
 Residual mã hóa bằng **range coder nhị phân thích ứng** kiểu LZMA, xác suất 11 bit. Hai lý do thay canonical Huffman. Một ký hiệu Huffman tốn tối thiểu một bit trọn vẹn, mà trên video đã dự đoán thì phân bố nhọn đến mức sàn đó là tổn thất chính. Và mô hình thích ứng **không cần truyền bảng nào cả**, trong khi bảng độ dài mã trước đây tốn vài trăm byte mỗi block.
 
