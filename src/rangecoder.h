@@ -63,16 +63,22 @@ static inline void rc_shift_low(rc_enc_t *e) {
     e->low = (uint32_t)e->low << 8;
 }
 
+/* The one place a probability moves. Encoder, decoder and the price walk all go
+ * through here, so a model can never adapt three slightly different ways. */
+static inline void rc_prob_update(rc_prob_t *p, int bit) {
+    if (bit) *p = (rc_prob_t)(*p - (*p >> RC_MOVE_BITS));
+    else     *p = (rc_prob_t)(*p + ((RC_MODEL_TOTAL - *p) >> RC_MOVE_BITS));
+}
+
 static inline void rc_encode_bit(rc_enc_t *e, rc_prob_t *p, int bit) {
     uint32_t bound = (e->range >> RC_MODEL_BITS) * (uint32_t)(*p);
     if (!bit) {
         e->range = bound;
-        *p = (rc_prob_t)(*p + ((RC_MODEL_TOTAL - *p) >> RC_MOVE_BITS));
     } else {
         e->low += bound;
         e->range -= bound;
-        *p = (rc_prob_t)(*p - (*p >> RC_MOVE_BITS));
     }
+    rc_prob_update(p, bit);
     while (e->range < RC_TOP) { e->range <<= 8; rc_shift_low(e); }
 }
 
@@ -128,14 +134,13 @@ static inline int rc_decode_bit(rc_dec_t *d, rc_prob_t *p) {
     int bit;
     if (d->code < bound) {
         d->range = bound;
-        *p = (rc_prob_t)(*p + ((RC_MODEL_TOTAL - *p) >> RC_MOVE_BITS));
         bit = 0;
     } else {
         d->code -= bound;
         d->range -= bound;
-        *p = (rc_prob_t)(*p - (*p >> RC_MOVE_BITS));
         bit = 1;
     }
+    rc_prob_update(p, bit);
     while (d->range < RC_TOP) { d->range <<= 8; d->code = (d->code << 8) | rc_getbyte(d); }
     return bit;
 }
@@ -194,6 +199,25 @@ static inline uint32_t rc_tree_price(const rc_prob_t *probs, int nbits, uint32_t
 /* Equiprobable bits cost exactly one bit each. */
 static inline uint32_t rc_direct_price(int nbits) {
     return (uint32_t)nbits << RC_PRICE_SHIFT;
+}
+
+/* Pricing a long walk rather than a handful of alternatives: the model has to
+ * move as the walk proceeds, exactly as it would while encoding, or the price
+ * is the price of a model that never learns anything. */
+static inline uint32_t rc_bit_price_adapt(rc_prob_t *p, int bit) {
+    uint32_t price = rc_bit_price(*p, bit);
+    rc_prob_update(p, bit);
+    return price;
+}
+
+static inline uint32_t rc_tree_price_adapt(rc_prob_t *probs, int nbits, uint32_t sym) {
+    uint32_t price = 0, m = 1;
+    for (int i = nbits; i-- > 0;) {
+        int bit = (int)((sym >> i) & 1);
+        price += rc_bit_price_adapt(&probs[m], bit);
+        m = (m << 1) | (uint32_t)bit;
+    }
+    return price;
 }
 
 #endif /* PP_RANGECODER_H */

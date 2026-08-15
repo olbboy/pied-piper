@@ -136,14 +136,14 @@ Chạy `make demo-video` để tái lập. So với FFV1 và x264-lossless, tứ
 
 | Nội dung (640×480 yuv420p, 5s) | pp -k vid | pp -k lz | FFV1 | x264 -qp 0 |
 |---|---:|---:|---:|---:|
-| Cảnh tĩnh, vùng chuyển động nhỏ | 246.10x | 294.95x | 126.10x | **320.96x** |
-| Chi tiết dày kiểu ảnh chụp | **4.36x** | 2.58x | 3.64x | **5.32x** |
-| Chi tiết + nhiễu cảm biến | **1.54x** | 1.31x | **1.54x** | 1.53x |
+| Cảnh tĩnh, vùng chuyển động nhỏ | 252.21x | 263.14x | 126.10x | **320.96x** |
+| Chi tiết dày kiểu ảnh chụp | **4.36x** | 3.07x | 3.64x | **5.32x** |
+| Chi tiết + nhiễu cảm biến | 1.54x | **1.62x** | 1.54x | 1.53x |
 | MP4 H.264 đã nén | không áp dụng | 1.00x | không áp dụng | không áp dụng |
 
-Vị trí trung thực: hơn FFV1 gần 2 lần trên cảnh tĩnh và 20% trên ảnh chụp, ngang FFV1 trên nhiễu (nơi pp cũng vượt nhẹ x264), và chạy nhanh hơn ở mọi lớp. x264 vẫn dẫn trên hai lớp còn lại.
+Vị trí trung thực: hơn FFV1 **2 lần** trên cảnh tĩnh và 20% trên ảnh chụp, ngang FFV1 trên nhiễu, và chạy nhanh hơn ở mọi lớp. x264 vẫn dẫn trên hai lớp còn lại.
 
-Trên nội dung tổng hợp cực phẳng, `-k lz` có thể thắng `-k vid` vì nó tìm được chuỗi byte lặp y hệt giữa các frame mà predictor không thấy (cảnh tĩnh 294.95x so với 246.10x). Nếu nội dung là màn hình tĩnh hoặc render tổng hợp, hãy thử cả hai và giữ bên nhỏ hơn.
+Trên nội dung tổng hợp cực phẳng, `-k lz` vẫn nhỉnh hơn `-k vid` vì nó tìm được chuỗi byte lặp y hệt giữa các frame mà predictor không thấy (cảnh tĩnh 263.14x so với 252.21x, khoảng cách đã thu từ 49x xuống 11x). Trên nhiễu cảm biến `-k lz` cũng vượt lên (1.62x so với 1.54x). Nếu nội dung là màn hình tĩnh, render tổng hợp hay nhiễu nặng, hãy thử cả hai và giữ bên nhỏ hơn.
 
 ### Trên footage thật 1080p60
 
@@ -157,6 +157,8 @@ Trên nội dung tổng hợp cực phẳng, `-k lz` có thể thắng `-k vid` 
 | zstd -3 -T18 | 1.629.567.277 B | 3.43x | 1.0s |
 
 pp vượt FFV1 **101%**. x264 vẫn hơn pp 1,9 lần. RSS 466 MB trên file 5,21 GB, round-trip khớp từng bit.
+
+**Con số này đi theo cửa sổ 30 giây được chọn**, mà lần đo trên không ghi lại mốc cắt. Cắt lại từ cùng file nguồn: lấy từ giây 0 (dính intro gần như trống) cho 16.887x, lấy từ giây 300 (giữa trận) cho 9.611x. Ai đo lại nên ghi kèm mốc `-ss`, vì chênh lệch giữa hai cửa sổ lớn hơn mọi thay đổi codec từng đo được.
 
 **Con số 14,54x bị thổi lên** vì nguồn đã qua nén lossy rồi giải ra: encoder H.264 ở 4,33 Mbps đã xóa phần lớn nhiễu tần số cao nên frame giải ra dễ dự đoán hơn raw camera thật nhiều. Đối chiếu với corpus có nhiễu cảm biến, pp chỉ đạt 1,54x. Cũng nên nhớ nén lossless đoạn này cho 367 MB trong khi chính nó ở dạng H.264 chỉ 11,0 MB, tức lớn hơn 33 lần. Lossless là để lưu trữ và làm trung gian sản xuất, không phải để phân phối.
 
@@ -172,9 +174,26 @@ Nội suy là bilinear với làm tròn số nguyên cố định để hai đ�
 
 Quyết định chế độ dựa trên **ước lượng entropy** của từng ứng viên: entropy order-0 của các literal cộng chi phí zero-run, chứ không phải tổng độ lớn residual. Khác biệt này quan trọng: dùng tổng độ lớn, bộ chọn lấy MOTION trên nội dung phẳng và gradient nơi kết quả mã hóa thực tế lại tệ hơn. Tìm kiếm chuyển động là bước đắt nhất nên nó bị bỏ qua khi frame đã mã hóa rẻ sẵn.
 
-Dùng thẳng bảng giá của range coder để chấm điểm ứng viên đã được thử **bốn cách**: trên mô hình đang chạy, trên mô hình sạch có thích ứng dọc đường, cũng vậy nhưng tính phẳng cho trường vector, và trên bản sao mô hình đang chạy có thích ứng. Cả bốn đều ra 14.30x trên 5,21 GB footage 1080p thật nơi ước lượng entropy đạt 14.54x, đồng thời tốn thêm 62% thời gian nén. Một ca cảnh tĩnh tổng hợp có cải thiện (246x lên 252x) nhưng không đủ bù.
+Dùng thẳng bảng giá của range coder để chấm điểm ứng viên đã được thử **bốn cách**: trên mô hình đang chạy, trên mô hình sạch có thích ứng dọc đường, cũng vậy nhưng tính phẳng cho trường vector, và trên bản sao mô hình đang chạy có thích ứng. Cả bốn đều ra 14.30x trên footage 1080p thật nơi ước lượng entropy đạt 14.54x, đồng thời tốn thêm 62% thời gian nén. Nhưng cảnh tĩnh tổng hợp lại **cải thiện**. Hai kết quả trái chiều đó là thật, và cách hoà giải chúng là đừng chọn một bên: mỗi block **thử cả hai rồi giữ bên nhỏ hơn**, nên phần giá không bao giờ làm mất byte, chỉ có thể tốn thêm thời gian.
 
-Bài học: **quyết định chế độ và quyết định parse là hai bài toán khác nhau.** Parser của `lz` so sánh nhiều lựa chọn nhỏ dưới một mô hình gần như đứng yên giữa chúng, nên giá thật đúng là thứ cần dùng ở đó. Quyết định chế độ so sánh nguyên frame với thống kê khác hẳn nhau, và một thước đo tự chứa về thống kê của chính ứng viên hoá ra là tín hiệu bền hơn.
+Việc còn lại là đừng tốn thời gian đó ở chỗ vô ích. Lượt giá chỉ chạy khi block thoả **hai** điều kiện đo được, không phải theo nhãn nội dung:
+
+- Block đã nén qua 64x, tức đang ở vùng phẳng — cùng ngưỡng mà ứng viên `lz` dùng.
+- Ước lượng **không phân định được**: hai ứng viên tốt nhất của ít nhất một frame chênh nhau dưới 20%.
+
+Điều kiện thứ hai mới là điều kiện quan trọng, và nó đến từ đo đạc. Chỉ có điều kiện thứ nhất thì trên footage thật cổng vẫn mở ở 19 trên 180 block — những đoạn intro gần như trống, nén 1400x — và ở cả 19 block giá cho ra **đúng cùng kích thước** trong khi ngốn thêm 4 giây mỗi block, đủ để nhân đôi thời gian nén cả file. Lý do rõ khi nhìn số: ở đoạn trống, TEMPORAL thắng cách biệt quá xa nên không thước đo nào lật nổi. Chấm 1754 frame trên cả hai loại nội dung, **mọi** quyết định mà giá lật đều có biên dưới 15%. Ngoài vùng biên đó, lượt giá là công đổ đi.
+
+Đo sau khi có cả hai cổng:
+
+| Nội dung | Trước | Sau | Thời gian |
+|---|---:|---:|---:|
+| Cảnh tĩnh 640×480 | 246.099x | **252.206x** | 0,08s → 0,18s |
+| Chi tiết dày | 4.361x | 4.361x (byte y hệt) | không đổi |
+| Chi tiết + nhiễu | 1.539x | 1.539x (byte y hệt) | không đổi |
+| LCK 1080p60, cửa sổ có intro | 16.887x | 16.887x (byte y hệt) | 15,8s → 15,9s |
+| LCK 1080p60, cửa sổ giữa trận | 9.611x | 9.611x (byte y hệt) | 12,6s → 13,1s |
+
+Bài học vẫn giữ nguyên, chỉ rõ hơn một tầng: **quyết định chế độ và quyết định parse là hai bài toán khác nhau.** Parser của `lz` so sánh nhiều lựa chọn nhỏ dưới một mô hình gần như đứng yên giữa chúng, nên giá thật đúng là thứ cần dùng ở đó. Quyết định chế độ so sánh nguyên frame với thống kê khác hẳn nhau, và ở đó thước đo tự chứa là tín hiệu bền hơn — **trừ khi nó không phân định được**, và đó đúng là lúc đáng hỏi ý kiến thứ hai.
 
 Residual mã hóa bằng **range coder nhị phân thích ứng** kiểu LZMA, xác suất 11 bit. Hai lý do thay canonical Huffman. Một ký hiệu Huffman tốn tối thiểu một bit trọn vẹn, mà trên video đã dự đoán thì phân bố nhọn đến mức sàn đó là tổn thất chính. Và mô hình thích ứng **không cần truyền bảng nào cả**, trong khi bảng độ dài mã trước đây tốn vài trăm byte mỗi block.
 

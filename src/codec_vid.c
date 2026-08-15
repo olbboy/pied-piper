@@ -51,6 +51,16 @@
 #define VID_NRUN    40   /* run codes; a 6-bit tree covers them */
 #define VID_MIN_RUN 4                  /* shorter zero runs stay literals */
 
+/* Past this ratio a block counts as flat, and two things become worth trying
+ * that are dead weight anywhere else: the price-scored mode decision and the lz
+ * candidate. Both are gated on the same measurement rather than on a guess
+ * about what the content is. */
+#define VID_FLAT_RATIO 64
+
+/* And how close two candidates have to come, as a percentage of the runner-up,
+ * before the choice between them is worth a second opinion. */
+#define VID_TIE_MARGIN 20
+
 #define MODE_SPATIAL  0
 #define MODE_TEMPORAL 1
 #define MODE_MOTION   2
@@ -67,6 +77,7 @@ static uint8_t  cost_of[256];          /* approx bits to code a residual byte */
 static int      vid_tables_ready = 0;
 
 void vid_init(void) {
+    rc_price_init();               /* idempotent; the mode decision prices frames */
     if (vid_tables_ready) return;
     run_base[0] = VID_MIN_RUN;
     for (int c = 0; c < VID_NRUN; c++) {
@@ -114,6 +125,7 @@ int vid_scratch_init(vid_scratch_t *s, size_t max_block, size_t max_frame, int w
     s->alt = malloc(max_frame ? max_frame : 1);
     s->mcres = malloc(max_frame ? max_frame : 1);
     s->model = malloc(sizeof *s->model);
+    s->pmodel = malloc(sizeof *s->pmodel);
     /* One vector per macroblock, plus slack for the partial blocks along the
      * right and bottom edges. Derived from VID_MB_SIZE so the two stay in step. */
     s->mv_cap = max_block / (VID_MB_SIZE * VID_MB_SIZE) + 4096;
@@ -121,7 +133,7 @@ int vid_scratch_init(vid_scratch_t *s, size_t max_block, size_t max_frame, int w
     /* The staging buffer only has to hold a form that beats raw; anything
      * larger trips the writer's overflow flag and falls back to a raw block. */
     s->tmp = malloc(max_block + 8192);
-    if (!s->res || !s->alt || !s->tmp || !s->mcres || !s->mvs || !s->model) {
+    if (!s->res || !s->alt || !s->tmp || !s->mcres || !s->mvs || !s->model || !s->pmodel) {
         vid_scratch_free(s); return -1;
     }
     if (want_lz) {
@@ -136,7 +148,7 @@ int vid_scratch_init(vid_scratch_t *s, size_t max_block, size_t max_frame, int w
 
 void vid_scratch_free(vid_scratch_t *s) {
     free(s->res); free(s->alt); free(s->tmp); free(s->lzbuf);
-    free(s->mcres); free(s->mvs); free(s->model);
+    free(s->mcres); free(s->mvs); free(s->model); free(s->pmodel);
     if (s->has_lz) lz_scratch_free(&s->lz);
     memset(s, 0, sizeof *s);
 }
@@ -215,20 +227,23 @@ static void frame_spatial_inv(uint8_t *f, const vid_geom_t *g, const uint8_t *re
  * mode decision picked motion compensation on flat and gradient content where
  * the coded result was measurably worse (gradient 22.8x fell to 13.8x).
  *
- * Scoring candidates with the range coder's own prices instead was tried in
+ * This is the default scorer because it wins where it matters most. Scoring
+ * with the range coder's own prices instead (price_frame below) was tried in
  * four forms: against the live model, against a fresh model with adaptation,
  * the same with the vector field charged flat, and against a copy of the live
  * model with adaptation. All four landed on 14.30x for 5.21 GB of real 1080p
  * footage where this estimate reaches 14.54x, and cost 62% more encode time.
- * One synthetic static scene did improve, 246x to 252x, but not enough to pay
- * for the rest.
  *
  * The lesson is that a MODE decision and a PARSE decision are different
  * problems. The lz parser compares many small alternatives under a model that
  * barely moves between them, and live prices are exactly right there. A mode
  * decision compares whole frames whose statistics differ wildly, and a
  * self-contained measure of a candidate's own statistics turns out to be the
- * more robust signal. */
+ * more robust signal.
+ *
+ * Except on flat content, where prices did win: one static scene went 246x to
+ * 252x. So prices are kept, gated on the regime where they earned it — see the
+ * second attempt in vid_encode. */
 static uint64_t estimate_bits(const uint8_t *res, size_t n) {
     uint32_t freq[256] = {0};
     uint64_t runs = 0, lits = 0;
@@ -514,6 +529,58 @@ static void code_block(uint8_t *res, size_t nframes, size_t fb,
             code_plane(res + f * fb + pl[i].off, pl[i].w, pl[i].h, i > 0, m, e, d);
 }
 
+/* What the coder above would actually charge for this residual, in sixteenths
+ * of a bit. It has to walk in the same order and take the same decisions as the
+ * encoder branch of code_plane, or it is pricing a different stream; the two
+ * are kept adjacent for that reason. The model passed in adapts along the walk
+ * and is thrown away afterwards. */
+static uint64_t price_plane(const uint8_t *res, int w, int h, int chroma,
+                            vid_model_t *m) {
+    int base = chroma * VID_NACT;
+    size_t n = (size_t)w * h;
+    size_t i = 0;
+    int x = 0, y = 0;
+    uint64_t price = 0;
+    while (i < n) {
+        int c = base + ((x == 0 || y == 0)
+                        ? 0 : act_of(abs_res(res[i - 1]), abs_res(res[i - w])));
+
+        size_t run = 0;
+        if (res[i] == 0) {
+            size_t j = i;
+            while (j < n && res[j] == 0) j++;
+            if (j - i >= VID_MIN_RUN) run = j - i;
+        }
+        if (run) {
+            uint32_t take = run > run_cap ? run_cap : (uint32_t)run;
+            int rc = run_code_for(take);
+            price += rc_bit_price_adapt(&m->is_run[c], 1);
+            price += rc_tree_price_adapt(m->runc[c], 6, (uint32_t)rc);
+            price += rc_direct_price(run_extra[rc]);
+            i += take;
+            size_t adv = (size_t)x + take;
+            x = (int)(adv % w);
+            y += (int)(adv / w);
+            continue;
+        }
+        price += rc_bit_price_adapt(&m->is_run[c], 0);
+        price += rc_tree_price_adapt(m->lit[c], 8, res[i]);
+        i++;
+        if (++x == w) { x = 0; y++; }
+    }
+    return price;
+}
+
+static uint64_t price_frame(const uint8_t *res, const vid_geom_t *g,
+                            vid_model_t *m) {
+    plane_t pl[3];
+    int np = frame_planes(g, pl);
+    uint64_t price = 0;
+    for (int i = 0; i < np; i++)
+        price += price_plane(res + pl[i].off, pl[i].w, pl[i].h, i > 0, m);
+    return price;
+}
+
 /* Vectors ride the same stream, differenced against the left neighbour. */
 static void code_motion_field(vid_mv_t *mv, size_t mbs, int cols,
                               vid_model_t *m, rc_enc_t *e, rc_dec_t *d) {
@@ -530,20 +597,34 @@ static void code_motion_field(vid_mv_t *mv, size_t mbs, int cols,
     }
 }
 
-/* ---------------- encode ---------------- */
+/* ---------------- mode decision ----------------
+ * Both scorers answer the same question — what will this candidate residual
+ * cost — and the walk around them is identical. Which one to believe is the
+ * whole subject of the comment on estimate_bits. Fills modes[] and the residual
+ * buffer, and returns how many frames chose MOTION. */
 
-size_t vid_encode(vid_scratch_t *s, const uint8_t *in, size_t n,
-                  const vid_geom_t *g, uint8_t *out, size_t cap) {
-    size_t fb = vid_frame_bytes(g);
-    if (fb == 0 || n == 0 || n % fb != 0 || n > s->cap || cap < n + 1) return 0;
-    size_t nframes = n / fb;
-    if (nframes > VID_MAX_FRAMES) return 0;
+static uint64_t score_frame(vid_scratch_t *s, const uint8_t *res, size_t fb,
+                            const vid_geom_t *g, int use_price) {
+    if (!use_price) return estimate_bits(res, fb);
+    model_reset(s->pmodel);          /* a clean model, adapting along the walk */
+    return price_frame(res, g, s->pmodel);
+}
 
-    uint8_t modes[VID_MAX_FRAMES];
+/* How close the two best candidates for a frame came, as a percentage of the
+ * runner-up. Zero means the scorer could not separate them. */
+static unsigned margin_pct(uint64_t best, uint64_t second) {
+    if (second == UINT64_MAX || second == 0) return 100;
+    return (unsigned)(((second - best) * 100) / second);
+}
+
+static size_t choose_modes(vid_scratch_t *s, const uint8_t *in, size_t nframes,
+                           size_t fb, const vid_geom_t *g, size_t mbs,
+                           uint8_t *modes, int use_price, unsigned *closest) {
     uint8_t *res = s->res;
-    size_t mbs = mb_count(g);
     size_t nmotion = 0;
-    if (mbs * (nframes ? nframes : 1) > s->mv_cap) return 0;
+    /* The overheads charged below are in whole bits; prices count sixteenths. */
+    uint64_t unit = use_price ? (1u << RC_PRICE_SHIFT) : 1;
+    unsigned tie = 100;
 
     for (size_t f = 0; f < nframes; f++) {
         const uint8_t *cur = in + f * fb;
@@ -553,35 +634,51 @@ size_t vid_encode(vid_scratch_t *s, const uint8_t *in, size_t n,
         if (f == 0) continue;
 
         const uint8_t *prev = in + (f - 1) * fb;
-        uint64_t best = estimate_bits(dst, fb);
+        uint64_t best = score_frame(s, dst, fb, g, use_price);
+        uint64_t second = UINT64_MAX;
 
         for (size_t i = 0; i < fb; i++) s->alt[i] = (uint8_t)(cur[i] - prev[i]);
-        uint64_t tcost = estimate_bits(s->alt, fb);
+        uint64_t tcost = score_frame(s, s->alt, fb, g, use_price);
         if (tcost < best) {
+            second = best;
             best = tcost;
             memcpy(dst, s->alt, fb);
             modes[f] = MODE_TEMPORAL;
-        }
+        } else second = tcost;
 
         /* Motion search is the expensive step. Skip it when the frame already
          * codes cheaply, since nothing there is worth chasing. */
-        if (best > fb / 2) {
+        if (best > (uint64_t)(fb / 2) * unit) {
             vid_mv_t *mv = s->mvs + f * mbs;
             estimate_motion(cur, prev, g, mv);
             frame_motion((uint8_t *)cur, prev, g, s->mcres, mv, 1);
             /* the vectors themselves, plus a share of the table they need */
-            uint64_t mcost = estimate_bits(s->mcres, fb) + mbs * 8 + 512;
+            uint64_t mcost = score_frame(s, s->mcres, fb, g, use_price)
+                           + ((uint64_t)mbs * 8 + 512) * unit;
             if (mcost < best) {
+                second = best;
                 best = mcost;
                 memcpy(dst, s->mcres, fb);
                 modes[f] = MODE_MOTION;
                 nmotion++;
-            }
+            } else if (mcost < second) second = mcost;
         }
-    }
 
-    /* One adaptive stream: modes, then the vectors of every MOTION frame, then
-     * the residual tokens. Nothing else needs to be transmitted. */
+        unsigned m = margin_pct(best, second);
+        if (m < tie) tie = m;
+    }
+    if (closest) *closest = tie;
+    return nmotion;
+}
+
+/* ---------------- encode ---------------- */
+
+/* One adaptive stream into the staging buffer: modes, then the vectors of every
+ * MOTION frame, then the residual tokens. Nothing else needs to be
+ * transmitted. Returns the staged size, or 0 if it did not fit. */
+static size_t encode_predicted(vid_scratch_t *s, size_t nframes, size_t fb,
+                               const vid_geom_t *g, size_t mbs,
+                               const uint8_t *modes, size_t nmotion) {
     vid_model_t *m = s->model;
     model_reset(m);
     s->tmp[0] = 1;
@@ -598,15 +695,56 @@ size_t vid_encode(vid_scratch_t *s, const uint8_t *in, size_t n,
                 code_motion_field(s->mvs + f * mbs, mbs, cols, m, &e, NULL);
     }
 
-    code_block(res, nframes, fb, g, m, &e, NULL);
+    code_block(s->res, nframes, fb, g, m, &e, NULL);
     size_t comp = rc_enc_flush(&e);
-    size_t predicted = comp ? comp + 1 : 0;
+    return comp ? comp + 1 : 0;
+}
+
+size_t vid_encode(vid_scratch_t *s, const uint8_t *in, size_t n,
+                  const vid_geom_t *g, uint8_t *out, size_t cap) {
+    size_t fb = vid_frame_bytes(g);
+    if (fb == 0 || n == 0 || n % fb != 0 || n > s->cap || cap < n + 1) return 0;
+    size_t nframes = n / fb;
+    if (nframes > VID_MAX_FRAMES) return 0;
+
+    uint8_t modes[VID_MAX_FRAMES];
+    size_t mbs = mb_count(g);
+    if (mbs * (nframes ? nframes : 1) > s->mv_cap) return 0;
+
+    unsigned closest;
+    size_t nmotion = choose_modes(s, in, nframes, fb, g, mbs, modes, 0, &closest);
+    size_t predicted = encode_predicted(s, nframes, fb, g, mbs, modes, nmotion);
+    const uint8_t *staged = s->tmp;
+
+    /* Then the same block again, scored by the coder's own prices. Prices lose
+     * on photographic footage and win on flat content, and the attempt above
+     * has just measured which of the two this block is: past VID_FLAT_RATIO it
+     * is flat. Whichever attempt comes out smaller is the one that ships, so
+     * this can only cost time, never bytes.
+     *
+     * It still costs time on the wrong blocks without the second condition. A
+     * blank block sails past VID_FLAT_RATIO, but temporal beats the field there
+     * by such a distance that no scorer would call it differently, and pricing
+     * it is pure waste — measured at 4s a block on a 1080p clip whose blank
+     * stretches doubled the whole encode. Prices can only matter where the
+     * estimate could not separate the top two candidates: across 1754 measured
+     * frames, on both flat and photographic content, every decision prices
+     * changed had a margin under 15%. A single-frame block has no mode to
+     * choose at all. */
+    if (predicted && nframes > 1 && closest < VID_TIE_MARGIN
+        && predicted < n / VID_FLAT_RATIO) {
+        memcpy(out, s->tmp, predicted);        /* park the first attempt */
+        staged = out;
+        size_t nm = choose_modes(s, in, nframes, fb, g, mbs, modes, 1, NULL);
+        size_t priced = encode_predicted(s, nframes, fb, g, mbs, modes, nm);
+        if (priced && priced < predicted) { predicted = priced; staged = s->tmp; }
+    }
 
     /* Race the general matcher, but only where it could plausibly win: a single
      * frame per block (no temporal mode available) and a predicted form already
-     * squeezed past 64x, which is the flat-content regime lz is good at. */
+     * in the flat regime lz is good at. */
     size_t lzsize = 0;
-    if (s->has_lz && (predicted == 0 || predicted < n / 64))
+    if (s->has_lz && (predicted == 0 || predicted < n / VID_FLAT_RATIO))
         lzsize = lz_encode(&s->lz, in, n, s->lzbuf, lz_max_comp_size(n));
     if (lzsize && s->lzbuf[0] == 1 && (predicted == 0 || lzsize < predicted)) {
         if (lzsize + 1 < n + 1) {
@@ -620,7 +758,7 @@ size_t vid_encode(vid_scratch_t *s, const uint8_t *in, size_t n,
         memcpy(out + 1, in, n);
         return n + 1;
     }
-    memcpy(out, s->tmp, predicted);
+    if (staged != out) memcpy(out, staged, predicted);
     return predicted;
 }
 

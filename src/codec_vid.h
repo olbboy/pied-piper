@@ -63,6 +63,7 @@ typedef struct {
     lz_scratch_t lz;
     int      has_lz;
     vid_model_t *model;
+    vid_model_t *pmodel;  /* throwaway model the price walk adapts, never coded */
 } vid_scratch_t;
 
 /* Builds the run-length code tables. Idempotent; call once before threads. */
