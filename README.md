@@ -54,4 +54,4 @@ Trên dữ liệu đã nén sẵn (mp4, zip, jpeg), pp cho ~1.00x. Đó là câu
 
 ## Giấy phép
 
-Chưa chọn.
+MIT — xem [LICENSE](LICENSE).
