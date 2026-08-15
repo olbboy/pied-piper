@@ -5,7 +5,7 @@
 # mechanism that explains the result: how long an exact byte match LZ can find,
 # versus how cheap a spatial predictor makes the same pixels.
 #
-# Needs ffmpeg. Run from tools/pied-piper: sh bench/demo-video.sh
+# Needs ffmpeg. Run from the repo root: sh bench/demo-video.sh
 set -e
 cd "$(dirname "$0")/.."
 command -v ffmpeg >/dev/null || { echo "ffmpeg required"; exit 1; }

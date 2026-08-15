@@ -1,6 +1,6 @@
 #!/bin/sh
 # test-roundtrip.sh — bit-exact round-trip + edge cases for pied-piper.
-# Run from tools/pied-piper (make test). Exits non-zero on first failure.
+# Run from the repo root (make test). Exits non-zero on first failure.
 set -e
 
 PP=./pp

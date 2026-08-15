@@ -1,6 +1,6 @@
 # pied-piper: bộ nén lossless middle-out block-parallel (C99)
 
-Vị trí: `tools/pied-piper/`. Build `make`, test `make test`, test file nặng `make test-heavy`, demo trọn gói `make demo`.
+Build `make`, test `make test`, test file nặng `make test-heavy`, demo trọn gói `make demo`.
 
 ## Sản phẩm là gì
 
@@ -273,7 +273,7 @@ Header Y4M và các marker `FRAME\n` được lưu trong meta section của cont
 ## Cấu trúc mã
 
 ```
-tools/pied-piper/
+pied-piper/
 ├── Makefile                      # make / test / test-heavy / corpus / demo
 ├── src/
 │   ├── pp_main.c      # CLI, container PPMO v2, wave streaming, CRC combine
@@ -289,7 +289,7 @@ tools/pied-piper/
 │   ├── test-roundtrip.sh   # 23 test: edge case, mọi chroma, corruption sweep
 │   └── test-heavy.sh       # 4GB round-trip + trần RSS
 └── bench/
-    ├── gen_corpus.py       # corpus telemetry + dữ liệu thật, có manifest
+    ├── gen_corpus.py       # corpus telemetry tổng hợp, có manifest
     ├── gen_video_corpus.sh # corpus video qua ffmpeg (raw y4m + mp4 đã nén)
     ├── demo-video.sh       # pp vs FFV1 vs x264 trên 3 lớp nội dung
     ├── benchmark.py        # ratio/throughput/Weissman vs gzip/zstd/lz4

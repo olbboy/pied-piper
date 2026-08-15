@@ -2,9 +2,14 @@
 """gen_corpus.py — build the pied-piper benchmark corpus.
 
 Time-series files (.f64) are SYNTHETIC, generated from documented physical
-models with realistic quantization (real SCADA/telemetry is quantized).
-General files are REAL data taken from this repository. Every file is
-labeled in MANIFEST.json. Deterministic (fixed seeds).
+models with realistic quantization (real SCADA/telemetry is quantized). Every
+file is labeled in MANIFEST.json. Deterministic (fixed seeds), and complete on
+its own: nothing here needs a network or a data set you do not have.
+
+Set PP_REAL_DATA_DIR to a directory of your own to add real text and binary
+samples to the general corpus. Synthetic prose flatters an LZ codec, so the
+general-purpose numbers mean more when they come off documents someone actually
+wrote. Unset, that part is simply skipped.
 """
 import json
 import math
@@ -15,7 +20,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "corpus")
-MAIN_REPO = "/Users/leo/Workspace/startup-c-vision/market-research"
+REAL_DATA_DIR = os.environ.get("PP_REAL_DATA_DIR", "")
 N = 1_000_000  # samples per synthetic series (8 MB)
 
 
@@ -83,24 +88,28 @@ def gen_noise_worstcase():
 
 
 def gen_real_general():
-    """REAL data from this repository: concatenated market reports (text)
-    and the research SQLite DB (binary)."""
+    """Real text and binary samples from PP_REAL_DATA_DIR, if it is set: every
+    .md under the tree concatenated, and the largest .db in it. Largest, not
+    first, because an empty database is a sample of nothing. Returns an empty
+    list when unset, and the rest of the corpus stands without it."""
     made = []
-    reports_dir = os.path.join(MAIN_REPO, "reports")
-    buf = []
-    if os.path.isdir(reports_dir):
-        for root, _, files in os.walk(reports_dir):
-            for fn in sorted(files):
-                if fn.endswith(".md"):
-                    with open(os.path.join(root, fn), "rb") as f:
-                        buf.append(f.read())
-    if buf:
+    if not os.path.isdir(REAL_DATA_DIR):
+        return made
+    text, db, db_bytes = [], None, 0
+    for root, _, files in os.walk(REAL_DATA_DIR):
+        for fn in sorted(files):
+            path = os.path.join(root, fn)
+            if fn.endswith(".md"):
+                with open(path, "rb") as f:
+                    text.append(f.read())
+            elif fn.endswith(".db") and os.path.getsize(path) > db_bytes:
+                db, db_bytes = path, os.path.getsize(path)
+    if text:
         p = os.path.join(OUT, "reports-text.dat")
         with open(p, "wb") as f:
-            f.write(b"\n".join(buf))
+            f.write(b"\n".join(text))
         made.append(p)
-    db = os.path.join(MAIN_REPO, "data", "market-research.db")
-    if os.path.isfile(db):
+    if db:
         p = os.path.join(OUT, "sqlite-db.dat")
         with open(db, "rb") as fin, open(p, "wb") as fout:
             fout.write(fin.read())
@@ -217,7 +226,7 @@ def main():
         }
     for path in gen_real_general():
         manifest[os.path.basename(path)] = {
-            "origin": "real (this repository)", "model": "verbatim repo data",
+            "origin": "real (PP_REAL_DATA_DIR)", "model": "verbatim, as supplied",
             "bytes": os.path.getsize(path), "codec": "lz",
         }
     with open(os.path.join(OUT, "MANIFEST.json"), "w") as f:

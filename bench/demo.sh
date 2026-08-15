@@ -1,6 +1,6 @@
 #!/bin/sh
 # demo.sh — pied-piper first demo, one shot: build -> verify -> benchmark -> scale.
-# Run from tools/pied-piper:  sh bench/demo.sh
+# Run from the repo root:  sh bench/demo.sh
 set -e
 cd "$(dirname "$0")/.."
 
