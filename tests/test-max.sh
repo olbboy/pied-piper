@@ -26,7 +26,7 @@ rt() { # rt <name> <file> <pp c options...>
 for F in empty tiny3 tiny8 text.txt records.bin random.bin zeros.bin walk.f64; do
     rt "max bytes, $F" "$TD/$F" -x -k lz
 done
-for F in empty tiny3 tiny8 walk.f64 rows.f64 gaps.f64 special.f64 huge.f64 outage.f64 jumps.f64 full.f64 tail5.f64; do
+for F in empty tiny3 tiny8 walk.f64 rows.f64 gaps.f64 special.f64 negzero.f64 huge.f64 outage.f64 jumps.f64 full.f64 tail5.f64; do
     rt "plain ts, $F" "$TD/$F" -k ts
     rt "max ts, $F" "$TD/$F" -x -k ts
 done
