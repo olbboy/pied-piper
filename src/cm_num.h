@@ -19,15 +19,26 @@
 #define NUM_NODES 48           /* questions with weights of their own */
 #define NUM_NIN   (2 * NUM_MAXC + 1)
 
+/* The weights of the sets, then those of the final mix, in one array. The video
+ * codec's fourth selector runs to 263, so its last eight values borrow weights
+ * of the final mix. That was an accident, but archives depend on it. */
+#define NUM_WF    (NUM_SETS * NUM_SEL * NUM_NODES * NUM_NIN)
+
 typedef struct {
     cm_ac_t    ac;
     cm_slot_t *slot;           /* one table per context, in lines of 16 */
     int        nc, bits;
     int32_t    trust[256];
-    int32_t    w[NUM_SETS][NUM_SEL][NUM_NODES][NUM_NIN];
-    int32_t    wf[NUM_SEL][NUM_NODES][NUM_SETS];
+    int32_t    w[NUM_WF + NUM_SEL * NUM_NODES * NUM_SETS];   /* see num_w, num_wf */
     uint16_t   apm[2][NUM_SEL * NUM_NODES * CM_APM_N];
 } cm_num_t;
+
+CM_INLINE int32_t *num_w(cm_num_t *m, int set, int sel, int node) {
+    return m->w + (((size_t)set * NUM_SEL + (size_t)sel) * NUM_NODES + (size_t)node) * NUM_NIN;
+}
+CM_INLINE int32_t *num_wf(cm_num_t *m, int sel, int node) {
+    return m->w + NUM_WF + ((size_t)sel * NUM_NODES + (size_t)node) * NUM_SETS;
+}
 
 static inline void cm_num_free(cm_num_t *m) { if (m) { free(m->slot); free(m); } }
 
@@ -45,10 +56,10 @@ static inline cm_num_t *cm_num_new(int nc, int bits) {
     for (int s = 0; s < NUM_SETS; s++)
         for (int i = 0; i < NUM_SEL; i++)
             for (int n = 0; n < NUM_NODES; n++)
-                for (int k = 0; k < nc; k++) m->w[s][i][n][k] = CM_W_ONE * 3 / 2 / nc;
+                for (int k = 0; k < nc; k++) num_w(m, s, i, n)[k] = CM_W_ONE * 3 / 2 / nc;
     for (int i = 0; i < NUM_SEL; i++)
         for (int n = 0; n < NUM_NODES; n++)
-            for (int s = 0; s < NUM_SETS; s++) m->wf[i][n][s] = CM_W_ONE / NUM_SETS;
+            for (int s = 0; s < NUM_SETS; s++) num_wf(m, i, n)[s] = CM_W_ONE / NUM_SETS;
     for (int a = 0; a < 2; a++) cm_apm_init(m->apm[a], NUM_SEL * NUM_NODES);
     return m;
 }
@@ -86,10 +97,10 @@ CM_INLINE int num_bit(num_ctx_t *c, int nc, int bit, int node, int limit) {
     x[2 * nc] = 256;
     int32_t o[NUM_SETS], *w[NUM_SETS];
     for (int s = 0; s < NUM_SETS; s++) {
-        w[s] = m->w[s][c->sel[s]][wn];
+        w[s] = num_w(m, s, c->sel[s], wn);
         o[s] = cm_dot(x, w[s], nin);
     }
-    int32_t *wf = m->wf[c->sel[0]][wn];
+    int32_t *wf = num_wf(m, c->sel[0], wn);
     int st = cm_dot(o, wf, NUM_SETS), p = cm_squash(st);
     cm_apm_t a0, a1;
     int q0 = cm_apm_p(&a0, m->apm[0], st, c->sel[1] * NUM_NODES + wn);

@@ -1,6 +1,6 @@
 /* fuzz-decode.c — hands damaged version 3 blocks to the decoder.
  *
- * usage: fuzz-decode <rounds> <ts|lz|mp3|WxH> <file> [<codec> <file> ...]
+ * usage: fuzz-decode <rounds> <ts|lz|mp3|zip|WxH> <file> [<codec> <file> ...]
  *
  * For each file: the block must round-trip, and then `rounds` damaged copies of
  * it (flipped bits, cut ends, random stretches, a wrong method byte) must each
@@ -24,7 +24,7 @@ int main(int argc, char **argv) {
         const char *k = argv[a];
         vid_geom_t g = {0, 0, 0, 0};
         int codec = !strcmp(k, "ts") ? CODEC_TS : !strcmp(k, "lz") ? CODEC_LZ
-                  : !strcmp(k, "mp3") ? CODEC_MP3 : CODEC_VID;
+                  : !strcmp(k, "mp3") ? CODEC_MP3 : !strcmp(k, "zip") ? CODEC_ZIP : CODEC_VID;
         FILE *f = fopen(argv[a + 1], "rb");
         if (!f) { perror(argv[a + 1]); return 2; }
         fseek(f, 0, SEEK_END);

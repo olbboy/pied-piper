@@ -13,6 +13,9 @@ run() { ./fuzz-decode "$ROUNDS" "$@" & pids="$pids $!"; }
 run lz "$TD/t" ts "$TD/r"
 run ts "$TD/g" ts "$TD/h"
 run 70x45 "$TD/v"
+mkdir "$TD/small"; python3 tests/gen_packed.py "$TD/small" small; P="$TD/small"
+run zip "$P/j-420.jpg" zip "$P/j-prog-restart.jpg" zip "$P/z-picture.png"
+run zip "$P/z-document.docx" zip "$P/z-window.zz"
 if command -v ffmpeg >/dev/null && ffmpeg -loglevel quiet -encoders | grep -q libmp3lame; then
     S="sine=f=330:d=1[a];anoisesrc=d=1:a=0.08:seed=3[b];[a][b]amix=inputs=2"
     ffmpeg -loglevel error -y -f lavfi -i "$S" -ac 2 -c:a libmp3lame -b:a 96k "$TD/a.mp3" </dev/null

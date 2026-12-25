@@ -556,5 +556,963 @@
    ]
   },
   "geometry": "480x360"
+ },
+ {
+  "name": "building-fireproof.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 255053,
+  "sha256": "37b8f49b1f7cb465f64e4669718eec92e7fca7c0e9724c7b228ff59cef432673",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/building-fireproof.jpg"
+  }
+ },
+ {
+  "name": "flower-bed.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 113634,
+  "sha256": "087a86ed0ef4cf69237d4b16e0816f59c2ce67b693e8d12d413c4066de67234a",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Nature/flower-bed.jpg"
+  }
+ },
+ {
+  "name": "pathway.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 113122,
+  "sha256": "a26c8ebd2305c20b2ba1524313d0cbf85229ec3c9fab72e58056a83c74e9b6a0",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Nature/pathway.jpg"
+  }
+ },
+ {
+  "name": "brick-wall-and-stairs.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 110521,
+  "sha256": "2a0d7d1f1244d25debe2a7a9b023174976ec5d50c117c55efee15da6df87cf41",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/brick-wall-and-stairs.jpg"
+  }
+ },
+ {
+  "name": "brick-wall2.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 109096,
+  "sha256": "cd0c5295a31f0d2d48dd3229c339abbe56d9b9c5bf4e90d06383aa912de4dd7d",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/brick-wall2.jpg"
+  }
+ },
+ {
+  "name": "garden-rock.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 101741,
+  "sha256": "5beb88e795dc1e25d4aee44e344c31c1b8c456234c6ae3c4dbfd9d46b8a9a813",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Nature/garden-rock.jpg"
+  }
+ },
+ {
+  "name": "lake.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 100460,
+  "sha256": "398c72f0bfb8d6f5cf25b00d046201868fbec33c3e7a3e713f50c3f427d45539",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Nature/lake.jpg"
+  }
+ },
+ {
+  "name": "kitchen.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 99068,
+  "sha256": "b50e1cdc7cac868af8f07e85f1c2e10b40c351337ca5ab8e27577600d5c8b5b4",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Indoors/kitchen.jpg"
+  }
+ },
+ {
+  "name": "berkeley-mural.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 98720,
+  "sha256": "8f3be0fed57b890d43db53da9feda54ac9b5f99e6c69846a9503571af1cef1d3",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/berkeley-mural.jpg"
+  }
+ },
+ {
+  "name": "football-field.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 96596,
+  "sha256": "299ddacaeb788af35619670004a498f7379e434faea6efa4d97bae5714a05992",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Sports/football-field.jpg"
+  }
+ },
+ {
+  "name": "all-sports-mural.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 94800,
+  "sha256": "65e7285b2671bdcf9a13ddca77aa8c7055a315d69a6412ab80a7d5847472404c",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/all-sports-mural.jpg"
+  }
+ },
+ {
+  "name": "forest.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 91604,
+  "sha256": "c4176201e98934611b1b31270897fc23c82c55f9a59b81af75cf6b0c2757e54c",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Nature/forest.jpg"
+  }
+ },
+ {
+  "name": "playing-field.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 89804,
+  "sha256": "bee22943bceb3e8b654f4a15e8467cb6ca32f91a6971a8e7a0b055678376eaec",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Sports/playing-field.jpg"
+  }
+ },
+ {
+  "name": "train-tracks1.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 88920,
+  "sha256": "8780a22be05ddd1baf7aff86adf43d60f063a042daf5da1194183ed2b4cf38a1",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/train-tracks1.jpg"
+  }
+ },
+ {
+  "name": "bench-with-view.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 88316,
+  "sha256": "b3cf022ad65e8b0fe837214bedf378532a068e19a0bb28081ec255adc4341170",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/bench-with-view.jpg"
+  }
+ },
+ {
+  "name": "building-at-mit.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 88132,
+  "sha256": "72724d90df71e8340b59d9199b736a839582d4145c94a730b663cf9ad3d6941e",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/building-at-mit.jpg"
+  }
+ },
+ {
+  "name": "tree.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 84697,
+  "sha256": "5d53475c1d67c44fe60db107844cd33988a6f80d2ba9ac38fa1c663ccdd526a1",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Nature/tree.jpg"
+  }
+ },
+ {
+  "name": "gravel-desert.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 78857,
+  "sha256": "54d7b2308eb4e6d5f86aed23d9b434f46553ed711219933311ed97950b722ec9",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Nature/gravel-desert.jpg"
+  }
+ },
+ {
+  "name": "school2.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 78710,
+  "sha256": "0974dc8abbcb5e07ff3d85a69d457c8cdcda8eee6e63695b6a3524f6691b19e3",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/school2.jpg"
+  }
+ },
+ {
+  "name": "grand-canyon.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 77547,
+  "sha256": "f121a138f0eb7645752c201c3318065fc2ea1e50272bfbd878531037b00c08c2",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Nature/grand-canyon.jpg"
+  }
+ },
+ {
+  "name": "atom-playground.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 77018,
+  "sha256": "b4c35a6c9d5e5243df537dd674d784e9f8944308a2ce77cc4e4dce49b2c5ca94",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/atom-playground.jpg"
+  }
+ },
+ {
+  "name": "baseball-field.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 76913,
+  "sha256": "b9160f1137652574446e5f32a5e4b38b1197df5eb3673fc25fd59b32f80b5c08",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Sports/baseball-field.jpg"
+  }
+ },
+ {
+  "name": "parking-ramp.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 75725,
+  "sha256": "2e147b79b03a7565cf082d4ffd91c8cdd6c381b7100c406b643b6b95035366ea",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/parking-ramp.jpg"
+  }
+ },
+ {
+  "name": "train-tracks2.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 75609,
+  "sha256": "fdfdbf4c24b5c1060befd6bcad408fd6456c8479ee570c2760e9da9b8f906d24",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/train-tracks2.jpg"
+  }
+ },
+ {
+  "name": "tennis-backboard.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 74351,
+  "sha256": "dee231ff34eccfd7847ccd52dc05a5fc005ad317352a42f6160200dfaa61a49a",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Sports/tennis-backboard.jpg"
+  }
+ },
+ {
+  "name": "mural-faro.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 74023,
+  "sha256": "365ec9ab0717431b50bb5b4e468b0cae4c0299b0d0d5529550375ea892f459c5",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/mural-faro.jpg"
+  }
+ },
+ {
+  "name": "moon.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 69721,
+  "sha256": "3a59b42d361c74f0b0aa879512fcde80840f276ea4663bb7f9d48f591e5de22b",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Nature/moon.jpg"
+  }
+ },
+ {
+  "name": "route66.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 62482,
+  "sha256": "9202a27db67f8758e5528dcc7438ce42d53c9f33619fb1634ada6ceda3a01204",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/route66.jpg"
+  }
+ },
+ {
+  "name": "hay-field.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 61819,
+  "sha256": "2c3559b215100bafcae23b7aeefaaa09b40b013b7facd5b716ca92ef81bc06df",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/hay_field.jpg"
+  }
+ },
+ {
+  "name": "hallway-outdoors.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 61740,
+  "sha256": "1755e187137833c431360ad76e94ec5677b984e07925bbca7f5be4b3c41a5c79",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/hallway_outdoors.jpg"
+  }
+ },
+ {
+  "name": "silos.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 58915,
+  "sha256": "837a55b821784c352cd7dd8f89cfee93565e4978d70b6c8968504ed6e5c84376",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/silos.jpg"
+  }
+ },
+ {
+  "name": "mansion.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 58849,
+  "sha256": "7b3ef7facbf7c44d97c610d13e314e3b6adf93f8edcaf5b7a6d942190f319797",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/mansion.jpg"
+  }
+ },
+ {
+  "name": "beach-malibu.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 56495,
+  "sha256": "13ecd1022ff35a5d817054ccf86749bc7229b990da104e00cbe74b15daff7a1b",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Nature/beach-malibu.jpg"
+  }
+ },
+ {
+  "name": "wooden-house.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 55618,
+  "sha256": "b82433d2d54ee0e3cd8b80a109355999f9800f8bef1d78b9531297721ebe9f4b",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/wooden-house.jpg"
+  }
+ },
+ {
+  "name": "houses.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 54937,
+  "sha256": "e06f499ea6830d58e954a63dc067abff595156a283f14a720400a1ddf121e870",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/houses.jpg"
+  }
+ },
+ {
+  "name": "water-and-rocks.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 53148,
+  "sha256": "e5aa04ee2649320b796c38f397479806e237951f2132695e3573c982b204b853",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Nature/water-and-rocks.jpg"
+  }
+ },
+ {
+  "name": "the-movies.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 51442,
+  "sha256": "6d7702796fa6b49a701396f3f8fc7b6d060a987caf9c0b1d5d74f65b60b9e5de",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/the-movies.jpg"
+  }
+ },
+ {
+  "name": "the-movies-inside.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 49894,
+  "sha256": "f567d8e0b693effb6c7e749ffc488acd8dc38641d0250daea11d09ca58588ae5",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Indoors/the-movies-inside.jpg"
+  }
+ },
+ {
+  "name": "canyon.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 49140,
+  "sha256": "f63f68845f52993ad24748f559d29d09fed4ad62a56681df98b3db3a13a0c34c",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Nature/canyon.jpg"
+  }
+ },
+ {
+  "name": "village.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 49040,
+  "sha256": "a6b20f4ada48f55837db5db53b006fe41b3a33913bcdf98f4bced666a453c838",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/village.jpg"
+  }
+ },
+ {
+  "name": "driveway.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 48723,
+  "sha256": "d68a17363238af3667767d2675bace26b4c92249eacb15c4a922890f4665ee5b",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/driveway.jpg"
+  }
+ },
+ {
+  "name": "wave.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 44645,
+  "sha256": "120af0b7846c26f3fa23340f646d9bf3ebd60e293b1ae98ce4b47305c35aa306",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Nature/wave.jpg"
+  }
+ },
+ {
+  "name": "city-with-water.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 44186,
+  "sha256": "4869bfe13acb685053fb610613d6cab659c7efe7cb8af81ac018720bb8cbb6cf",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/city-with-water.jpg"
+  }
+ },
+ {
+  "name": "hill.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 43442,
+  "sha256": "9c41784b792b117b032f0054e1c00371d4dae5cd077b8b805d099e355cdad8e9",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Nature/hill.jpg"
+  }
+ },
+ {
+  "name": "chalkboard.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 41996,
+  "sha256": "d3c3510686181920c83c9cf29c3579a9dc33a0a694833afed66fa9de2becce09",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Indoors/chalkboard.jpg"
+  }
+ },
+ {
+  "name": "brick-wall1.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 41872,
+  "sha256": "b2a2c1c9062f493b471028bc9d5fc0fdb87cdb51b0ef32a306c76a5ba5bf20d2",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/brick-wall1.jpg"
+  }
+ },
+ {
+  "name": "castle.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 38627,
+  "sha256": "5486402c0ff5e01236cade4794449ca8243f5b7555af10f9a1aeb247525a91e0",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/castle.jpg"
+  }
+ },
+ {
+  "name": "room1.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 37621,
+  "sha256": "ea95be545563ad8c6790204fb706ec870b90947406a1a699d7f4e8b0e4b85a48",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Indoors/room1.jpg"
+  }
+ },
+ {
+  "name": "spotlight-stage.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 37128,
+  "sha256": "6d8484b7201daf5a15c7e7647f684fb7b9cf76b2a24b8429fd7a26b916079571",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Indoors/spotlight-stage.jpg"
+  }
+ },
+ {
+  "name": "pool.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 36999,
+  "sha256": "66cbb0c5625e886afa3981e5a46c5ac33252e362ed48cdd02e7520877323afcd",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/pool.jpg"
+  }
+ },
+ {
+  "name": "room2.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 35912,
+  "sha256": "c9534fb8e2185e0111fc1c5253b4439020aba1e92e0cd521c6157f642e673c99",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Indoors/room2.jpg"
+  }
+ },
+ {
+  "name": "city-with-water2.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 34675,
+  "sha256": "d5fe279e52c6219354d41fbed7efe91fd5ad173d57c2bb4445869837fc4035b0",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Outdoors/city-with-water2.jpg"
+  }
+ },
+ {
+  "name": "clothing-store.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 34651,
+  "sha256": "1f0cce2cb9743d7e41fde7cc66d95371ff77a48d0b29c84bcfd3170d25ba8106",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Indoors/clothing-store.jpg"
+  }
+ },
+ {
+  "name": "party-room.jpg",
+  "group": "jpeg-scratch",
+  "codec": "jpg",
+  "bytes": 31708,
+  "sha256": "c136453ddadb34c673845ec5ff431718c12ab0c34dd9ce5a4f46410a5bd2737f",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/s/scratch/scratch_1.4.0.6~dfsg1-6.1_all.deb",
+   "path": "usr/share/scratch/Media/Backgrounds/Indoors/party-room.jpg"
+  }
+ },
+ {
+  "name": "smeer.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 115354,
+  "sha256": "d008855723aab9f9c99e58a27f93ce4c03d4953cee137d85d27c43ab939c8933",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/scene/smeer.jpg"
+  }
+ },
+ {
+  "name": "station4b-firing.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 55780,
+  "sha256": "bef2cd9089d0f4c9117bf0e3e521f9e4cf2f31dbeb073f49a3548e3345d2be75",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/scene/station4b firing.jpg"
+  }
+ },
+ {
+  "name": "beach8-sfiera.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 101666,
+  "sha256": "06409ac5852a5e443e410f108b7490a7fa21f752aca6bc52e2e56461dfd5ee68",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/beach8-sfiera.jpg"
+  }
+ },
+ {
+  "name": "lava10.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 69005,
+  "sha256": "d0cc25238791b116f3e4d7721359a23966ba3b13b6e4afd73fbfe5ff52c7ad2f",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/lava10.jpg"
+  }
+ },
+ {
+  "name": "valley11-harro.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 84474,
+  "sha256": "981878fe8ff3115f45a736b831e8455bf7f8c4bc1c83512c88186ac3005a6d52",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/valley11-harro.jpg"
+  }
+ },
+ {
+  "name": "station16.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 102849,
+  "sha256": "dfd0506a15cf70b5aef13ca6d729b2a9ddc85e320886d341a07e18928c34b8e1",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/station16.jpg"
+  }
+ },
+ {
+  "name": "nasa18.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 140452,
+  "sha256": "a8dec1bf73f4180e343db940316cf82a9fa3021692998096f13fa4dfcbdcd2c5",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/nasa18.jpg"
+  }
+ },
+ {
+  "name": "hills4.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 41347,
+  "sha256": "1c2bfd3c4647ad2509d1d100f6e399468d6d7023a0f0a013d02e03ee9fafc17c",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/hills4.jpg"
+  }
+ },
+ {
+  "name": "city25.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 82141,
+  "sha256": "b7a77ec4fe5c263977b0d84f1c15593c376ee773ac39eaf593217ebea033396a",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/city25.jpg"
+  }
+ },
+ {
+  "name": "fields3.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 122484,
+  "sha256": "457a389e9d037b5439aca35dea023ef81192943c9044cf1294e833d66f9ca541",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/fields3.jpg"
+  }
+ },
+ {
+  "name": "station19.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 97163,
+  "sha256": "9151c68c0ad2117288cccc13f8d62e2c537592485b9adc00e7fe1d2c9735603e",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/station19.jpg"
+  }
+ },
+ {
+  "name": "sea3.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 47411,
+  "sha256": "5d453ff204d28e9d8838044f4e5c3bbfa77f1f84371bbd28e497ef2a7f0ab455",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/sea3.jpg"
+  }
+ },
+ {
+  "name": "city3.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 51701,
+  "sha256": "fd0c1099b81185e5fb7884d70c2aa9c92a839450d1855c6cbfdd03a04386f43d",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/city3.jpg"
+  }
+ },
+ {
+  "name": "snow6.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 92846,
+  "sha256": "a4ee8be753ece392843b58fd26bf753133509be30899b78e3c0656a3deff4d03",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/snow6.jpg"
+  }
+ },
+ {
+  "name": "mfield2.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 73627,
+  "sha256": "0c9e43a8d1baa4cda5ef5125b89406e620e2546c761c4900a405605ec080568e",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/mfield2.jpg"
+  }
+ },
+ {
+  "name": "valley4.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 42661,
+  "sha256": "2b56a245dee6d390bc9e056d0ac63267366ef3d9ed463e00b05da9543771ee50",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/valley4.jpg"
+  }
+ },
+ {
+  "name": "nasa10.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 139537,
+  "sha256": "7d7b38cccecb06ab775e768f0052ba9a6ed6cc2349bab004f3d96814ee4c6f85",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/nasa10.jpg"
+  }
+ },
+ {
+  "name": "badlands9-harro.jpg",
+  "group": "jpeg-games",
+  "codec": "jpg",
+  "bytes": 93197,
+  "sha256": "cb455220afb775031474153817bd53e61930f03321e1d9a5ee5bee6b9ae198fa",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/land/badlands9-harro.jpg"
+  }
+ },
+ {
+  "name": "template.docx",
+  "group": "packed",
+  "codec": "zip",
+  "bytes": 38116,
+  "sha256": "2094b5bddffe9cf973d61fe03388413804f034160718494a65db7e98da40d35d",
+  "tuned_on": true,
+  "source": {
+   "pypi": "python-docx==1.2.0",
+   "path": "docx/templates/default.docx"
+  }
+ },
+ {
+  "name": "template.pptx",
+  "group": "packed",
+  "codec": "zip",
+  "bytes": 34030,
+  "sha256": "e10cc9e120961f6bd4074a373c9c80d2a06c497157e8f4972977b7bea83a8f34",
+  "tuned_on": true,
+  "source": {
+   "pypi": "python-pptx==1.0.2",
+   "path": "pptx/templates/default.pptx"
+  }
+ },
+ {
+  "name": "python-docx.whl",
+  "group": "packed",
+  "codec": "zip",
+  "bytes": 252987,
+  "sha256": "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
+  "tuned_on": false,
+  "source": {
+   "pypi": "python-docx==1.2.0"
+  }
+ },
+ {
+  "name": "python-pptx.whl",
+  "group": "packed",
+  "codec": "zip",
+  "bytes": 472788,
+  "sha256": "160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba",
+  "tuned_on": false,
+  "source": {
+   "pypi": "python-pptx==1.0.2"
+  }
+ },
+ {
+  "name": "station16.png",
+  "group": "packed",
+  "codec": "zip",
+  "bytes": 43041,
+  "sha256": "e298d704a0006dd52f7eda3c5ff899a6cc5584838ff52d39a891425af6ef8509",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/planet/station16.png"
+  }
+ },
+ {
+  "name": "forest4.png",
+  "group": "packed",
+  "codec": "zip",
+  "bytes": 62944,
+  "sha256": "a4df2820bb6d9dba62113e245ed728875c40cb474e61e7072ca38bc72c70c7a5",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/planet/forest4.png"
+  }
+ },
+ {
+  "name": "rock2.png",
+  "group": "packed",
+  "codec": "zip",
+  "bytes": 46587,
+  "sha256": "5958cdd6c535e611e8d8e8f8404a3272fbc92f03fa729c987b41f1b7b9de9d92",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/planet/rock2.png"
+  }
+ },
+ {
+  "name": "livecrystal-31.png",
+  "group": "packed",
+  "codec": "zip",
+  "bytes": 71113,
+  "sha256": "0c68a8a3b16f80b8bdad9b5420913344e12f4c70755c4904176f1ce89a9cd805",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/images/asteroid/livecrystal/livecrystal~31.png"
+  }
  }
 ]

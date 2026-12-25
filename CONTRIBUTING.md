@@ -36,7 +36,13 @@ make test
 make test-fuzz
 ```
 
-Nếu đổi output của `-x` hoặc `mp3`, đo lại và gửi kèm CSV mới:
+Nếu đụng tới bộ giải, chạy thêm fuzz (cần clang có libFuzzer):
+
+```bash
+make fuzz
+```
+
+Nếu đổi output của `-x`, `mp3`, `jpg` hoặc `zip`, đo lại và gửi kèm CSV mới:
 
 ```bash
 make bench-max

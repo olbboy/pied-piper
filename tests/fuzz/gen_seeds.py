@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""gen_seeds.py <pp> <fixtures> <out> — starting points for the three fuzzers,
+made from the small inputs of tests/gen_fixtures.py."""
+import os
+import struct
+import subprocess
+import sys
+
+pp, fx, out = sys.argv[1:]
+for d in ("block", "archive", "roundtrip"):
+    os.makedirs(os.path.join(out, d), exist_ok=True)
+
+
+def put(kind, name, data):
+    with open(os.path.join(out, kind, name), "wb") as f:
+        f.write(data)
+
+
+W, H = 20, 16                                   # small frames cut from the fixture
+clip = open(fx + "/clip-70x45.yuv", "rb").read()
+fb0, small = 70 * 45 + 2 * 35 * 23, b""
+for k in range(3):
+    f = clip[k * fb0:(k + 1) * fb0]
+    small += b"".join(f[y * 70:y * 70 + W] for y in range(H))
+    for p in range(2):
+        c = f[70 * 45 + p * 35 * 23:]
+        small += b"".join(c[y * 35:y * 35 + W // 2] for y in range(H // 2))
+
+cases = []
+for name, size, plain, best in (("text.txt", 3000, 1, 4), ("records.bin", 3000, 1, 4),
+                                ("random.bin", 400, 1, 4), ("walk.f64", 4000, 0, 3),
+                                ("rows.f64", 4000, 0, 3), ("gaps.f64", 4000, 0, 3),
+                                ("special.f64", 800, 0, 3), ("jumps.f64", 2400, 0, 3),
+                                ("full.f64", 1600, 0, 3)):
+    cases.append((name, open(os.path.join(fx, name), "rb").read()[:size], plain, best))
+cases.append(("clip", small, 2, 5))
+for n in sorted(os.listdir(fx)):
+    if n.endswith(".mp3"):
+        cases.append((n, open(os.path.join(fx, n), "rb").read()[:2000], None, 6))
+    if n.endswith((".jpg", ".zip", ".gz", ".png")) and os.path.getsize(os.path.join(fx, n)) < 60000:
+        cases.append((n, open(os.path.join(fx, n), "rb").read(), None, 4))
+
+tmp = os.path.join(out, "tmp")
+for name, data, plain, best in cases:
+    for sel in (plain, best):
+        if sel is None:
+            continue
+        if sel in (3, 4):
+            data = data[:800]                   # slow under instrumentation
+        put("roundtrip", "%s-%d" % (name, sel), bytes([sel + 126 if sel in (2, 5) else sel, W - 1, H - 1]) + data)
+        open(tmp, "wb").write(data)
+        flags = {0: ["-k", "ts"], 1: ["-k", "lz"], 2: ["-g", "20x16"], 3: ["-x", "-k", "ts"],
+                 4: ["-x", "-k", "lz"], 5: ["-x", "-g", "20x16"], 6: ["-k", "mp3"]}[sel]
+        subprocess.run([pp, "c", "-q", *flags, tmp, tmp + ".pp"], check=True)
+        arc = open(tmp + ".pp", "rb").read()
+        put("archive", "%s-%d" % (name, sel), arc)
+        meta, = struct.unpack("<I", arc[32:36])
+        size, = struct.unpack("<I", arc[36 + meta:40 + meta])
+        head = bytes([sel, len(data) & 255, len(data) >> 8, W - 1, H - 1, 1])
+        put("block", "%s-%d" % (name, sel), head + arc[40 + meta:40 + meta + size])
+os.remove(tmp)
+os.remove(tmp + ".pp")
