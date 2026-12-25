@@ -2,7 +2,7 @@
 
 Tài liệu này mô tả phần thêm vào sau khi đối chiếu với [dx-audio](https://github.com/nclamvn/dx-audio). Số đo nằm ở [báo cáo](../plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md).
 
-Mã được viết mới hoàn toàn. dx-audio và packMP3 dùng LGPL còn repo này dùng MIT, nên không dòng nào được chép từ hai dự án đó. Ý tưởng chung (tháo lớp Huffman, trộn nhiều dự đoán, tự giải thử sau khi nén) là kiến thức công khai. Bảng mã Huffman của MP3 thuộc về chuẩn, lấy từ bản public domain của dr_mp3.
+Mã được viết mới hoàn toàn. dx-audio và packMP3 dùng LGPL, nên không dòng nào được chép từ hai dự án đó. Ý tưởng chung (tháo lớp Huffman, trộn nhiều dự đoán, tự giải thử sau khi nén) là kiến thức công khai. Bảng mã Huffman của MP3 thuộc về chuẩn, lấy từ bản public domain của dr_mp3.
 
 ## Khi nào dùng
 
