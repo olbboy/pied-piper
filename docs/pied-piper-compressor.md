@@ -334,6 +334,6 @@ Header 32 byte (magic, version, codec, orig_size, crc32, block_bytes, nblocks, t
 
 Round-trip luôn bit-exact, và CRC32 của toàn stream được kiểm trước khi coi là thành công. Test corruption quét mọi vị trí byte trong file nén và giữ đúng một quy tắc: **không bao giờ thoát mã 0 với output sai**. Byte hỏng rơi vào ô bảng Huffman không dùng đến thì output vẫn đúng và chấp nhận là hợp lệ; mọi trường hợp khác phải bị từ chối và file output bị xóa.
 
-## Lộ trình tiếp theo (chưa làm, tránh YAGNI)
+## Lộ trình tiếp theo
 
-Bù chuyển động một phần tư pixel và chia block nhỏ hơn cho `vid` · lazy matching cho lz · cột timestamp int64 riêng cho ts · bindings Python · fuzzing theo độ phủ (afl/libFuzzer) bắt buộc trước khi nhận input không tin cậy; `make test-fuzz` mới chỉ phá ngẫu nhiên.
+Xem [ROADMAP.md](../ROADMAP.md).
