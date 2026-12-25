@@ -17,6 +17,8 @@
 #define CODEC_LZ   2
 #define CODEC_VID  3
 #define CODEC_MP3  4
+#define CODEC_JPG  5           /* these two differ in name only: codec_pack.h */
+#define CODEC_ZIP  6
 
 void bm_init(void);                           /* idempotent; call before threads */
 static inline size_t bm_max_size(size_t n) { return n + 1; }

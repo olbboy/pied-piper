@@ -16,4 +16,16 @@ size_t cmc_encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap);
 /* Decodes exactly n bytes. 0 on success, -1 on malformed input. */
 int cmc_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n);
 
+/* The same for data made of parts with rows of different lengths, such as the
+ * contents of an archive, starting from what `dict` teaches. `unit` is the
+ * distance to the byte on the left, which is a pixel in an image. Returns 0 if
+ * the result does not fit; an empty input takes no bytes and must not be passed. */
+int cmc_stride(const uint8_t *in, size_t n);       /* a likely row length */
+#define CMC_MAX_STRIDE (1 << 20)
+typedef struct { size_t len; int stride, unit; } cmc_seg_t;
+size_t cmc_encode_segs(const uint8_t *dict, size_t nd, const uint8_t *in, size_t n,
+                       const cmc_seg_t *seg, size_t nseg, uint8_t *out, size_t cap);
+int cmc_decode_segs(const uint8_t *dict, size_t nd, const uint8_t *in, size_t inlen,
+                    const cmc_seg_t *seg, size_t nseg, uint8_t *out, size_t n);
+
 #endif /* PP_CODEC_CM_H */

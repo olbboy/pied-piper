@@ -23,8 +23,8 @@
  * are regenerated on decode, so they cost nothing per frame.
  *
  * Version 3 is the same layout with one difference: every payload starts with a
- * byte naming its method (block_max.h). It is written only when -x or the mp3
- * codec asks for methods that version 2 readers do not know, so files made
+ * byte naming its method (block_max.h). It is written only when -x or one of
+ * the codecs mp3, jpg and zip asks for methods that version 2 readers do not know, so files made
  * without them are byte for byte what they always were.
  */
 #include <stdio.h>
@@ -43,10 +43,11 @@
 #include "y4m.h"
 #include "block_max.h"
 #include "codec_mp3.h"
+#include "codec_pack.h"
 
 #define PP_MAGIC   0x4F4D5050u /* "PPMO" */
 #define PP_VERSION 2
-#define PP_VERSION_MAX 3   /* per-block methods: -x, mp3 */
+#define PP_VERSION_MAX 3   /* per-block methods: -x, mp3, jpg, zip */
 #define CODEC_AUTO 0       /* never stored */
 #define HDR_SIZE   32
 #define MAX_THREADS 64
@@ -64,6 +65,9 @@
  * rather than shrinking the group: throughput is the cheaper thing to give up. */
 #define VID_GOP_FRAMES   10
 #define VID_WAVE_BUDGET  (768u * 1024u * 1024u)
+/* Ten frames of 8K 4:4:4 fit. The limit binds both directions: the reader once
+ * had a smaller one than the writer, and turned down every 4K archive. */
+#define VID_BLOCK_LIMIT  (1024u * 1024u * 1024u)
 #define VID_BYTES_PER_BLOCK 4   /* plain + coded + residual + staging */
 
 /* ---------------- wave: one batch of up to nthreads independent blocks ------ */
@@ -114,6 +118,26 @@ static uint32_t vid_block_crc(const wave_t *w, const uint8_t *payload, uint64_t 
                                w->frame_bytes);
     }
     return crc;
+}
+
+/* Dimensions are stored in 16 bits, and one frame has to fit in a block. */
+static int vid_storable(const vid_geom_t *g) {
+    uint64_t fb = g->w > 65535 || g->h > 65535 ? 0 : vid_frame_bytes(g);
+    return fb > 0 && fb <= VID_BLOCK_LIMIT;
+}
+
+/* As many blocks at once as the memory budget allows, at least one. */
+static int vid_threads(int nthreads, uint32_t block_bytes) {
+    int fit = (int)(VID_WAVE_BUDGET / ((uint64_t)block_bytes * VID_BYTES_PER_BLOCK));
+    return fit < 1 ? 1 : nthreads > fit ? fit : nthreads;
+}
+
+/* Whole archives in one block unfold to several times their size. */
+#define IS_PACK(c) ((c) == CODEC_JPG || (c) == CODEC_ZIP)
+#define IS_SLOW(c) ((c) == CODEC_MP3 || IS_PACK(c))      /* version 3 without -x */
+static int pack_threads(int codec, int nthreads, uint32_t block_bytes) {
+    int fit = (int)((1024u * 1024u * 1024u) / 8 / block_bytes);
+    return !IS_PACK(codec) || nthreads <= fit ? nthreads : fit < 1 ? 1 : fit;
 }
 
 typedef struct { wave_t *w; int tid; } warg_t;
@@ -303,7 +327,8 @@ static int vid_meta_read(const uint8_t *buf, uint32_t len, y4m_info_t *y) {
 
 static const char *codec_name(int codec) {
     return codec == CODEC_TS ? "ts" : codec == CODEC_LZ ? "lz"
-         : codec == CODEC_VID ? "vid" : "mp3";
+         : codec == CODEC_VID ? "vid" : codec == CODEC_MP3 ? "mp3"
+         : codec == CODEC_JPG ? "jpg" : "zip";
 }
 
 /* No -k given: look at the file. Content decides where content can tell, and a
@@ -316,7 +341,7 @@ static int detect_codec(FILE *f, const char *path) {
     rewind(f);
     if (n >= 9 && !memcmp(b, "YUV4MPEG2", 9)) {
         uint64_t size = 0;
-        if (y4m_parse(f, &y) == 0 && file_size(path, &size) == 0) {
+        if (y4m_parse(f, &y) == 0 && vid_storable(&y.geom) && file_size(path, &size) == 0) {
             uint64_t stride = vid_frame_bytes(&y.geom) + y.marker_len;
             uint64_t body = size - y.hdr_len;
             /* anything the vid codec would refuse stays with lz */
@@ -326,6 +351,12 @@ static int detect_codec(FILE *f, const char *path) {
         rewind(f);
     } else if (mp3c_probe(b, n) >= 8) {
         codec = CODEC_MP3;
+    } else if (pack_probe(b, n)) {
+        /* a stream cut by a block edge stays shut, and larger files take their
+         * time, so those are for the user to ask for */
+        uint64_t size = 0;
+        if (file_size(path, &size) == 0 && size <= BLOCK_BYTES_LIMIT)
+            codec = pack_probe(b, n) == PACK_JPG ? CODEC_JPG : CODEC_ZIP;
     } else {
         const char *dot = strrchr(path, '.');
         if (dot && !strcmp(dot, ".f64")) codec = CODEC_TS;
@@ -356,9 +387,9 @@ static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
     if (!fi) { fprintf(stderr, "pp: cannot open %s\n", inp); return 1; }
 
     if (codec == CODEC_AUTO) codec = detect_codec(fi, inp);
-    if (codec == CODEC_MP3) max = 1;
+    if (IS_SLOW(codec)) max = 1;
     if (o->block_bytes && (!max || codec == CODEC_VID)) {
-        fprintf(stderr, "pp: -b applies to -x and -k mp3 only, and not to video\n");
+        fprintf(stderr, "pp: -b applies to -x and to -k mp3, jpg or zip, and not to video\n");
         fclose(fi); return 2;
     }
 
@@ -381,6 +412,11 @@ static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
                             "planar video, or use -k lz.\n", inp);
             fclose(fi); return 1;
         }
+        if (!vid_storable(&y4m.geom)) {
+            fprintf(stderr, "pp: %dx%d frames are too large for the video codec. Use -k lz.\n",
+                    y4m.geom.w, y4m.geom.h);
+            fclose(fi); return 1;
+        }
         uint64_t fb = vid_frame_bytes(&y4m.geom);
         uint64_t stride = fb + y4m.marker_len;
         uint64_t body = orig - y4m.hdr_len;
@@ -393,22 +429,21 @@ static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
         uint64_t per_block = VID_GOP_FRAMES;
         if (per_block > nframes) per_block = nframes;
         if (per_block > VID_MAX_FRAMES) per_block = VID_MAX_FRAMES;
-        if (per_block * fb > 0xFFFFFFFFull) per_block = 0xFFFFFFFFull / fb;
+        if (per_block * fb > VID_BLOCK_LIMIT) per_block = VID_BLOCK_LIMIT / fb;
         if (per_block < 1) per_block = 1;
         block_bytes = (uint32_t)(per_block * fb);
         /* keep the wave inside its memory budget by running fewer blocks at
          * once, rather than by shortening the group and losing temporal frames */
-        uint64_t per_thread = (uint64_t)block_bytes * VID_BYTES_PER_BLOCK;
-        int fit = (int)(VID_WAVE_BUDGET / (per_thread ? per_thread : 1));
-        if (fit < 1) fit = 1;
-        if (nthreads > fit) nthreads = fit;
+        nthreads = vid_threads(nthreads, block_bytes);
         usable = nframes * fb;                     /* payload only, markers elided */
         meta_len = vid_meta_write(&y4m, meta);
     } else {
-        block_bytes = o->block_bytes ? o->block_bytes : max ? MAX_BLOCK_BYTES
+        block_bytes = o->block_bytes ? o->block_bytes : IS_PACK(codec) ? BLOCK_BYTES_LIMIT
+                    : max ? MAX_BLOCK_BYTES
                     : codec == CODEC_TS ? TS_BLOCK_BYTES : LZ_BLOCK_BYTES;
         /* one short block instead of a buffer nobody fills */
         if (max && orig < block_bytes) block_bytes = orig < 8 ? 8 : (uint32_t)((orig + 7) / 8 * 8);
+        nthreads = pack_threads(codec, nthreads, block_bytes);
         tail = codec == CODEC_TS ? (uint32_t)(orig % 8) : 0;
         usable = orig - tail;
     }
@@ -561,7 +596,7 @@ static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
                      verify ? " verified" : "");
         else
             snprintf(extra, sizeof extra, " | codec=%s%s blocks=%u threads=%d%s",
-                     codec_name(codec), max && codec != CODEC_MP3 ? "+max" : "",
+                     codec_name(codec), max && !IS_SLOW(codec) ? "+max" : "",
                      nblocks, nthreads, verify ? " verified" : "");
         report("c", inp, outp, orig, written, t1 - t0, extra);
     }
@@ -619,8 +654,9 @@ static int read_archive(const char *inp, const char *outp, const char *refp,
     uint32_t tail = get_u32(hdr + 28);
 
     if ((codec != CODEC_TS && codec != CODEC_LZ && codec != CODEC_VID &&
-         !(max && codec == CODEC_MP3)) ||
-        block_bytes == 0 || block_bytes > BLOCK_BYTES_LIMIT || tail > 8 || tail > orig) {
+         !(max && IS_SLOW(codec))) ||
+        block_bytes == 0 ||
+        block_bytes > (codec == CODEC_VID ? VID_BLOCK_LIMIT : BLOCK_BYTES_LIMIT) || tail > 8 || tail > orig) {
         fprintf(stderr, "pp: corrupt header in %s\n", inp);
         fclose(fi); return 1;
     }
@@ -659,12 +695,19 @@ static int read_archive(const char *inp, const char *outp, const char *refp,
             fprintf(stderr, "pp: corrupt frame count in %s\n", inp); fclose(fi); return 1;
         }
         usable = body / stride * frame_bytes;
+        nthreads = vid_threads(nthreads, block_bytes);
     } else {
         usable = orig - tail;
+        nthreads = pack_threads(codec, nthreads, block_bytes);
     }
     if ((uint64_t)nblocks * block_bytes < usable ||
         (nblocks && (uint64_t)(nblocks - 1) * block_bytes >= usable)) {
         fprintf(stderr, "pp: header block count inconsistent with size\n");
+        fclose(fi); return 1;
+    }
+    uint64_t have = 0;             /* before reserving a table for four billion */
+    if (file_size(inp, &have) != 0 || (uint64_t)nblocks * 4 > have) {
+        fprintf(stderr, "pp: truncated size table in %s\n", inp);
         fclose(fi); return 1;
     }
 
@@ -799,7 +842,7 @@ static int read_archive(const char *inp, const char *outp, const char *refp,
 static void usage(void) {
     fprintf(stderr,
         "pied-piper (pp) — lossless middle-out block-parallel compressor\n"
-        "usage: pp c [-k ts|lz|vid|mp3] [-x] [-b MB] [-g WxH[:fmt]] [-t threads]\n"
+        "usage: pp c [-k ts|lz|vid|mp3|jpg|zip] [-x] [-b MB] [-g WxH[:fmt]] [-t threads]\n"
         "            [--verify|--no-verify] [-q] <in> <out>\n"
         "       pp d [-t threads] [-q] <in> <out>      restore\n"
         "       pp t [-t threads] [-q] <in>            check an archive, write nothing\n"
@@ -808,23 +851,26 @@ static void usage(void) {
         "       lz  = general bytes (LZSS + entropy-coded length and distance)\n"
         "       vid = raw planar video (MED spatial, temporal or motion prediction)\n"
         "       mp3 = MP3, rebuilt bit for bit on restore (slow, like -x)\n"
-        "       omitted: Y4M and MP3 are recognised by content, .f64 by name,\n"
-        "       everything else is lz\n"
+        "       jpg = JPEG, likewise\n"
+        "       zip = zip, docx, xlsx, jar, gzip, PNG: opened, and rebuilt bit for bit\n"
+        "       omitted: Y4M, MP3, JPEG and zip are recognised by content (the last two\n"
+        "       up to 64 MB), .f64 by name, everything else is lz\n"
         "  -x   smallest output: context mixing, some 0.2 to 1 MB/s a thread, both ways\n"
-        "  -b   block size in MB for -x and mp3 (1 to 64, default 4). Larger is\n"
+        "  -b   block size in MB for -x and mp3 (1 to 64, default 4; jpg and zip take\n"
+        "       the whole file if they can). Larger is\n"
         "       smaller output, fewer blocks to run in parallel, and more memory\n"
         "  -g   geometry for headerless raw video, e.g. 1920x1080 or 640x480:422\n"
         "       (fmt = 420 | 422 | 444 | mono; omit for Y4M, which self-describes)\n"
         "  -t   worker threads (default: online CPU count, max %d)\n"
         "  --verify     read the archive back and compare before reporting success\n"
-        "               (always on for -x and mp3 unless --no-verify)\n"
+        "               (always on for -x, mp3, jpg and zip unless --no-verify)\n"
         "  -q   quiet\n"
         "\n"
         "streaming: peak RAM is O(threads x block size), independent of file size.\n"
         "honesty notes:\n"
         "  no universal ratio is claimed or possible (pigeonhole principle).\n"
-        "  already-compressed input (mp4, jpeg, zip) stays at ~1.0x here; MP3 is the\n"
-        "  one such format pp takes apart. -k vid is for RAW video.\n",
+        "  already-compressed input stays at ~1.0x unless pp can take it apart, as it\n"
+        "  can MP3, JPEG and deflate (zip, docx, gzip, PNG). -k vid is for RAW video.\n",
         MAX_THREADS);
 }
 
@@ -848,7 +894,9 @@ int main(int argc, char **argv) {
             o.codec = strcmp(v, "ts") == 0  ? CODEC_TS
                     : strcmp(v, "lz") == 0  ? CODEC_LZ
                     : strcmp(v, "vid") == 0 ? CODEC_VID
-                    : strcmp(v, "mp3") == 0 ? CODEC_MP3 : -1;
+                    : strcmp(v, "mp3") == 0 ? CODEC_MP3
+                    : strcmp(v, "jpg") == 0 ? CODEC_JPG
+                    : strcmp(v, "zip") == 0 ? CODEC_ZIP : -1;
             if (o.codec < 0) { fprintf(stderr, "pp: unknown codec '%s'\n", v); return 2; }
             ai += 2;
         } else if (strcmp(a, "-g") == 0 && v) {

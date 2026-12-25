@@ -24,10 +24,10 @@ typedef struct {
 CM_INLINE void cm_ols_add(cm_ols_t *o, const int32_t *x, int32_t y, int fade) {
     const int n = o->n;
     for (int i = 0; i < n; i++) {
-        int64_t xi = (int64_t)x[i] * 256;
-        for (int j = 0; j <= i; j++)
-            o->a[i][j] += xi * x[j] - (o->a[i][j] >> fade);
-        o->v[i] += xi * y - (o->v[i] >> fade);
+        int32_t xi = x[i];
+        for (int j = 0; j <= i; j++)         /* 32 x 32 bits, which vectorises */
+            o->a[i][j] += (int64_t)xi * x[j] * 256 - (o->a[i][j] >> fade);
+        o->v[i] += (int64_t)xi * y * 256 - (o->v[i] >> fade);
     }
 }
 

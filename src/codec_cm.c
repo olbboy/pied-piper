@@ -11,7 +11,7 @@
 #define NIN    (3 * NCTX + 3)      /* three views of each, two for repeats, a bias */
 #define NSETS  6
 #define MM_MIN 6                   /* bytes that must agree before a repeat counts */
-#define MAX_STRIDE 4096
+#define MAX_STRIDE 4096             /* that cmc_stride looks for */
 
 /* Slots come in lines of sixteen: one nibble of one context, so a nibble costs
  * one cache miss per context. Slot 0 tells contexts apart: a 16-bit tag, and on
@@ -80,7 +80,7 @@ CM_INLINE cm_slot_t *find(model_t *m, uint32_t h, uint32_t tag) {
 
 /* The distance at which bytes most often equal themselves: a record length, an
  * image row, a sample frame. Harmless when wrong, so a cheap look will do. */
-static int find_stride(const uint8_t *in, size_t n) {
+int cmc_stride(const uint8_t *in, size_t n) {
     enum { WIN = 16384 };
     if (n < 1024) return 4;
     int maxs = n / 4 < MAX_STRIDE ? (int)(n / 4) : MAX_STRIDE;
@@ -107,13 +107,13 @@ CM_INLINE int is_word(int c) {
 }
 
 CM_HOT
-static int code_block(model_t *m, uint8_t *buf, size_t n, int stride) {
+static int code_block(model_t *m, uint8_t *buf, size_t from, size_t n, int stride, int unit) {
     cm_slot_t *line[NCTX], *head[NCTX];
     uint32_t ctx[NCTX], word = 0, word1 = 0, num = 0;
     uint32_t mptr = 0, mlen = 0;
     const int dec = m->ac.dec;
 
-    for (size_t i = 0; i < n; i++) {
+    for (size_t i = from; i < n; i++) {
 #define B(k) (i >= (size_t)(k) ? (uint32_t)buf[i - (size_t)(k)] : 0u)
         uint32_t c4 = B(1) | B(2) << 8 | B(3) << 16 | B(4) << 24;
         uint32_t c8 = B(5) | B(6) << 8 | B(7) << 16 | B(8) << 24;
@@ -121,16 +121,16 @@ static int code_block(model_t *m, uint8_t *buf, size_t n, int stride) {
         if (is_word(c1)) word = (word + (uint32_t)(c1 >= 'A' && c1 <= 'Z' ? c1 + 32 : c1) + 1) * 0x2F0B4C47u;
         else if (word) { word1 = word; word = 0; }
         num = c1 >= '0' && c1 <= '9' ? num + 1 : 0;
-        uint32_t up = B(stride), upup = B(2 * stride), upl = B(stride + 1), upr = B(stride - 1);
-        uint32_t col = (uint32_t)(i % (size_t)stride);
-        uint32_t grad = (uint32_t)c1 + up - upl;
+        uint32_t up = B(stride), upup = B(2 * stride), upl = B(stride + unit), upr = B(stride - unit);
+        uint32_t col = (uint32_t)((i - from) % (size_t)stride);
+        uint32_t left = B(unit), grad = left + up - upl;
         uint32_t c[NCTX] = {
             0, c4 & 0xFF, c4 & 0xFFFF, c4 & 0xFFFFFF, c4,
             c4 * 31 + (c8 & 0xFF) * 0x01000193u + 1, cm_hash(c4, c8 & 0xFFFF), cm_hash(c4, c8),
             word * 3 + (uint32_t)c1, cm_hash(word, word1), cm_hash(word, c4 & 0xFFFF) + 7,
             c4 & 0xFF00, c4 & 0xFFFF00, c4 & 0xF0F0F0F0u,
-            up | (uint32_t)c1 << 8, up | upup << 8 | (uint32_t)(num > 3 ? 3 : num) << 16, col | 1u << 31,
-            (grad & 255) | up << 8, up | upl << 8 | upr << 16, col << 8 | (uint32_t)c1 | 1u << 30,
+            up | left << 8, up | upup << 8 | (uint32_t)(num > 3 ? 3 : num) << 16, col | 1u << 31,
+            (grad & 255) | up << 8, up | upl << 8 | upr << 16, col << 8 | left | 1u << 30,
         };
         for (int k = 0; k < NCTX; k++) ctx[k] = cm_hash(c[k], (uint32_t)k * 0x3D4D51CBu + 1);
 
@@ -253,10 +253,10 @@ size_t cmc_encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap) {
     size_t r = 0;
     if (m && buf) {
         memcpy(buf, in, n);
-        int stride = find_stride(in, n);
+        int stride = cmc_stride(in, n);
         out[0] = (uint8_t)stride; out[1] = (uint8_t)(stride >> 8);
         cm_enc_init(&m->ac, out + 2, cap - 2);
-        if (!code_block(m, buf, n, stride)) r = cm_enc_flush(&m->ac);
+        if (!code_block(m, buf, 0, n, stride, 1)) r = cm_enc_flush(&m->ac);
         if (r) r += 2;
     }
     model_free(m); free(buf);
@@ -270,8 +270,68 @@ int cmc_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n) {
     model_t *m = model_new(n);
     if (m) {
         cm_dec_init(&m->ac, in + 2, inlen - 2);
-        rc = code_block(m, out, n, stride);
+        rc = code_block(m, out, 0, n, stride, 1);
     }
     model_free(m);
+    return rc;
+}
+
+/* ---------------- several kinds of data in one stream ---------------- */
+
+static int bad_seg(const cmc_seg_t *s) {
+    return s->stride < 2 || s->stride > CMC_MAX_STRIDE || s->unit < 1 || s->unit >= s->stride;
+}
+
+/* Reads the dictionary as if it had been coded, into nowhere. */
+static int learn(model_t *m, uint8_t *buf, size_t nd) {
+    size_t cap = nd * 2 + 64;
+    uint8_t *sink = malloc(cap);
+    if (!sink) return -1;
+    cm_enc_init(&m->ac, sink, cap);
+    int rc = code_block(m, buf, 0, nd, 4, 1);
+    free(sink);
+    return rc;
+}
+
+static int code_segs(model_t *m, uint8_t *buf, size_t at, size_t end, const cmc_seg_t *seg, size_t nseg) {
+    for (size_t i = 0; i < nseg; i++) {
+        if (bad_seg(&seg[i]) || seg[i].len > end - at) return -1;
+        if (code_block(m, buf, at, at + seg[i].len, seg[i].stride, seg[i].unit)) return -1;
+        at += seg[i].len;
+    }
+    return at == end ? 0 : -1;
+}
+
+size_t cmc_encode_segs(const uint8_t *dict, size_t nd, const uint8_t *in, size_t n,
+                       const cmc_seg_t *seg, size_t nseg, uint8_t *out, size_t cap) {
+    model_t *m = model_new(n + nd);
+    uint8_t *buf = malloc(n + nd + 1);
+    size_t r = 0;
+    if (m && buf) {
+        if (nd) memcpy(buf, dict, nd);
+        if (n) memcpy(buf + nd, in, n);
+        if (!learn(m, buf, nd)) {
+            cm_enc_init(&m->ac, out, cap);
+            if (!code_segs(m, buf, nd, nd + n, seg, nseg)) r = cm_enc_flush(&m->ac);
+        }
+    }
+    model_free(m); free(buf);
+    return r;
+}
+
+int cmc_decode_segs(const uint8_t *dict, size_t nd, const uint8_t *in, size_t inlen,
+                    const cmc_seg_t *seg, size_t nseg, uint8_t *out, size_t n) {
+    model_t *m = model_new(n + nd);
+    uint8_t *buf = malloc(n + nd + 1);
+    int rc = -1;
+    if (m && buf) {
+        if (nd) memcpy(buf, dict, nd);
+        if (!learn(m, buf, nd)) {
+            cm_dec_init(&m->ac, in, inlen);
+            rc = code_segs(m, buf, nd, nd + n, seg, nseg);
+            if (!rc && n) memcpy(out, buf + nd, n);
+        }
+    }
+    model_free(m); free(buf);
     return rc;
 }

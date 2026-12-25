@@ -3,6 +3,7 @@
 #include "cm.h"
 #include "codec_cm.h"
 #include "codec_mp3.h"
+#include "codec_pack.h"
 #include "codec_ts.h"
 #include "codec_tsx.h"
 #include "codec_vidx.h"
@@ -10,7 +11,7 @@
 #include <string.h>
 
 /* On disk: never renumber. */
-enum { M_RAW, M_TS, M_CM, M_TSX, M_VID, M_VIDX, M_MP3 };
+enum { M_RAW, M_TS, M_CM, M_TSX, M_VID, M_VIDX, M_MP3, M_PACK };
 
 void bm_init(void) { cm_init(); mp3c_init(); }
 
@@ -49,8 +50,13 @@ size_t bm_encode(int codec, const uint8_t *in, size_t n, const vid_geom_t *g,
         TRY(M_MP3, mp3c_encode(in, n, to, room));
         if (stored) TRY(M_CM, cmc_encode(in, n, to, room));
         break;
+    case CODEC_JPG: case CODEC_ZIP:
+        TRY(M_PACK, pack_encode(in, n, to, room, 1));
+        break;
     default:
-        TRY(M_CM, cmc_encode(in, n, to, room));
+        /* whatever lies around the finds goes through the same model */
+        TRY(M_PACK, pack_encode(in, n, to, room, 0));
+        if (stored) TRY(M_CM, cmc_encode(in, n, to, room));
     }
 #undef TRY
     if (stored) { out[0] = M_RAW; memcpy(out + 1, in, n); }
@@ -71,6 +77,7 @@ int bm_decode(int codec, const uint8_t *in, size_t inlen, uint8_t *out, size_t n
         memcpy(out, in, n);
         return 0;
     case M_CM:   return cmc_decode(in, inlen, out, n);
+    case M_PACK: return pack_decode(in, inlen, out, n);
     case M_TS:   return codec == CODEC_TS ? ts_decode_f64(in, inlen, (double *)(void *)out, n / 8) : -1;
     case M_TSX:  return codec == CODEC_TS ? tsx_decode_f64(in, inlen, (double *)(void *)out, n / 8) : -1;
     case M_VID:  return codec == CODEC_VID ? vid_decode(in, inlen, out, n, g) : -1;
