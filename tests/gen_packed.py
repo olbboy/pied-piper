@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""gen_packed.py <dir> — small JPEG, zip, gzip and PNG files, whole and damaged.
+"""gen_packed.py <dir> [small] — JPEG, zip, gzip and PNG files, whole and damaged;
+with `small`, a few hundred bytes each, for fuzzers.
 
 Standard library only, so the JPEGs come from a little encoder below. It is not
 libjpeg, which is the point: it can be told to do what libjpeg never does."""
@@ -15,6 +16,7 @@ import zipfile
 import zlib
 
 td = sys.argv[1]
+SMALL = len(sys.argv) > 2
 rng = random.Random(21)
 
 
@@ -191,6 +193,8 @@ def scan_ops(comps, mx, my, w, h, hm, vm, scan, prog, ri, maxrun):
 
 
 def jpeg(w, h, samp, scans=None, ri=0, quality=6, pad=1, maxrun=32767, extra=b"", eoi=True):
+    if SMALL:
+        w, h = (w + 2) // 3, (h + 2) // 3
     hm, vm = max(s[0] for s in samp), max(s[1] for s in samp)
     mx, my = -(-w // (8 * hm)), -(-h // (8 * vm))
     q = [min(255, 2 + (k + 3) * quality // 6) for k in range(64)]
@@ -270,7 +274,7 @@ put("j-thumb.jpg", jpeg(150, 101, C444, extra=b"\xff\xe1" + struct.pack(">H", le
 for name, d in (("base", base), ("prog", prog)):
     put("k-%s-cut.jpg" % name, d[:len(d) * 2 // 3])
     put("k-%s-twice.jpg" % name, d + d)
-    put("k-%s-hole.jpg" % name, d[:3000] + bytes(200) + d[3200:])
+    put("k-%s-hole.jpg" % name, d[:len(d) * 3 // 4] + bytes(200) + d[len(d) * 3 // 4 + 200:])
     for i in range(4):
         b = bytearray(d)
         for _ in range(3 ** i):
@@ -280,8 +284,8 @@ for name, d in (("base", base), ("prog", prog)):
 # ---------------- deflate ----------------
 
 words = [bytes(rng.choice(b"etaoinshrdlucmfw") for _ in range(rng.randint(2, 9))) for _ in range(400)]
-text = b" ".join(rng.choice(words) for _ in range(6000))
-xml = b"<w:document>" + b"".join(b"<w:p><w:r><w:t>%s</w:t></w:r></w:p>" % rng.choice(words) for _ in range(900))
+text = b" ".join(rng.choice(words) for _ in range(300 if SMALL else 6000))
+xml = b"<w:document>" + b"".join(b"<w:p><w:r><w:t>%s</w:t></w:r></w:p>" % rng.choice(words) for _ in range(30 if SMALL else 900))
 
 
 def deflate(data, level=6, wbits=-15, mem=8, strategy=0, flush=0):
@@ -300,7 +304,7 @@ for lv in (1, 3, 4, 9):
 put("z-name.gz", gz(deflate(text), text, 0x1C, struct.pack("<H", 5) + b"extra" + b"name.txt\0" + b"comment\0"))
 put("z-mem9.gz", gz(deflate(text, 6, -15, 9), text))
 put("z-window.zz", deflate(text, 6, 10))
-put("z-flush.zz", deflate(text, 6, 15, flush=5000))
+put("z-flush.zz", deflate(text, 6, 15, flush=len(text) // 7))
 put("z-huffman.zz", deflate(text, 6, 15, 8, zlib.Z_HUFFMAN_ONLY))
 put("z-fixed.zz", deflate(text, 6, 15, 8, zlib.Z_FIXED))
 put("z-rle.zz", deflate(bytes(5000) + text, 6, 15, 8, zlib.Z_RLE))
@@ -324,10 +328,12 @@ def png(w, h, bpp, pixels, step=8192):
             + b"".join(chunk(b"IDAT", z[i:i + step]) for i in range(0, len(z), step)) + chunk(b"IEND", b""))
 
 
-pic = png(120, 90, 3, bytes((x * (c + 1) + y * 2) // 3 % 7 for y in range(90) for x in range(120) for c in range(3)), 1000)
+PW, PH = (24, 12) if SMALL else (120, 90)
+pic = png(PW, PH, 3, bytes((x * x * (c + 1) + y * 7) // 9 % 37 for y in range(PH) for x in range(PW) for c in range(3)),
+          60 if SMALL else 1000)
 put("z-picture.png", pic)
-docx = archive([("[Content_Types].xml", b"<Types>" + xml[:900]), ("word/document.xml", xml), ("word/media/image1.jpeg", base),
-                ("word/media/image2.png", pic), ("empty", b""), ("word/styles.xml", xml[3000:9000])])
+docx = archive([("[Content_Types].xml", b"<Types>" + xml[:len(xml) // 40]), ("word/document.xml", xml), ("word/media/image1.jpeg", base),
+                ("word/media/image2.png", pic), ("empty", b""), ("word/styles.xml", xml[len(xml) // 7:len(xml) // 5])])
 put("z-document.docx", docx)
 put("z-stored.zip", archive([("a.jpg", prog), ("b.docx", docx)], zipfile.ZIP_STORED))
 put("z-nested.zip", archive([("inner.docx", docx), ("again.zip", archive([("inner.docx", docx)]))]))

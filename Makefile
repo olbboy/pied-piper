@@ -3,17 +3,18 @@ CFLAGS  ?= -O2 -std=c99 -Wall -Wextra -pthread
 LDLIBS  ?= -lm
 SRC      = src/pp_main.c src/codec_ts.c src/codec_lz.c src/codec_vid.c \
            src/block_max.c src/cm.c src/codec_cm.c src/codec_tsx.c src/codec_vidx.c \
-           src/codec_mp3.c src/mp3_parse.c src/mp3_predict.c src/codec_pack.c src/codec_jpg.c src/jpg_parse.c \
-           src/codec_dfl.c src/deflate.c
+           src/codec_mp3.c src/mp3_parse.c src/mp3_predict.c \
+           src/codec_pack.c src/codec_jpg.c src/jpg_parse.c src/codec_dfl.c src/deflate.c
 BIN      = pp
 
 $(BIN): $(SRC) $(wildcard src/*.h)
 	$(CC) $(CFLAGS) -o $(BIN) $(SRC) $(LDLIBS)
 
-.PHONY: test test-fuzz test-heavy corpus demo demo-video bench-max bench-max-check clean
+.PHONY: test test-fuzz fuzz test-heavy corpus demo demo-video bench-max bench-max-check clean
 test: $(BIN)
 	sh tests/test-roundtrip.sh
 	sh tests/test-max.sh
+	sh tests/test-pack.sh
 
 # Damaged blocks against the decoder, with every out-of-bounds access and every
 # undefined operation turned into a failure.
@@ -23,6 +24,22 @@ test-fuzz: tests/fuzz-decode.c $(SRC) $(wildcard src/*.h)
 	    -fno-sanitize-recover=all -o fuzz-decode tests/fuzz-decode.c \
 	    $(filter-out src/pp_main.c,$(SRC)) $(LDLIBS)
 	sh tests/test-fuzz.sh $(FUZZ_ROUNDS)
+
+# Coverage-guided fuzzing: libFuzzer, so clang and its runtime are needed. What
+# is found is kept in fuzz-corpus/, and the next run goes on from there.
+FUZZ_CC      ?= clang
+FUZZ_SECONDS ?= 60
+FUZZERS       = block archive roundtrip pack
+FUZZ_FLAGS    = -g -O2 -std=gnu99 -pthread -fno-sanitize-recover=all
+FUZZ_LIB      = $(patsubst src/%.c,fuzz-obj/%.o,$(filter-out src/pp_main.c src/codec_pack.c,$(SRC)))
+fuzz: $(BIN) $(FUZZERS:%=fuzz-%)
+	sh tests/fuzz/run.sh $(FUZZ_SECONDS) $(FUZZERS)
+fuzz-obj/%.o: src/%.c $(wildcard src/*.h)
+	@mkdir -p fuzz-obj
+	$(FUZZ_CC) $(FUZZ_FLAGS) -fsanitize=fuzzer-no-link,address,undefined -c -o $@ $<
+$(FUZZERS:%=fuzz-%): fuzz-%: tests/fuzz/fuzz-%.c src/pp_main.c src/codec_pack.c $(FUZZ_LIB)
+	$(FUZZ_CC) $(FUZZ_FLAGS) -fsanitize=fuzzer,address,undefined -o $@ $< $(FUZZ_LIB) \
+	    $(if $(filter pack,$*),,src/codec_pack.c) $(LDLIBS)
 
 # GB-scale round-trip with a peak-RSS ceiling: guards the streaming invariant.
 test-heavy: $(BIN) corpus
@@ -50,5 +67,5 @@ bench-max-check: $(BIN) corpus
 	python3 bench/bench-max.py check $(BENCH_CSV)
 
 clean:
-	rm -f $(BIN) fuzz-decode
-	rm -rf bench/corpus bench/results.json bench/results-max.csv
+	rm -f $(BIN) fuzz-decode $(FUZZERS:%=fuzz-%)
+	rm -rf fuzz-obj bench/corpus bench/results.json bench/results-max.csv

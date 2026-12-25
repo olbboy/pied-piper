@@ -3,3 +3,12 @@ pp
 bench/corpus/
 bench/results.json
 fuzz-decode
+fuzz-block
+fuzz-archive
+fuzz-roundtrip
+fuzz-pack
+fuzz-obj/
+crash-*
+slow-*
+timeout-*
+fuzz-corpus/

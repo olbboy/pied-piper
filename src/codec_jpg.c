@@ -9,9 +9,16 @@
 #define SETMAX  1024
 #define NIN     (2 * NMAG + 1)
 #define NSIGN   12
-#define SIGNBITS 16
 #define NCNT    12             /* contexts per bit of a count */
-#define CNTBITS 16
+#ifndef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+#define SIGNBITS 16
+#define CNTBITS  16
+#define MAGBITS  14            /* at least; more for larger files */
+#else                          /* small tables: more tries a second */
+#define SIGNBITS 8
+#define CNTBITS  8
+#define MAGBITS  8
+#endif
 #define NFIT    12             /* inputs of the fitted predictors */
 #define NLEV    14             /* inputs of the magnitude estimate */
 
@@ -65,7 +72,7 @@ jpgc_model_t *jpgc_new(size_t bytes) {
     cm_init();
     jpgc_model_t *m = calloc(1, sizeof *m);
     if (!m) return NULL;
-    m->bits = 14;
+    m->bits = MAGBITS;
     while (m->bits < 20 && (size_t)1 << m->bits < bytes) m->bits++;
     size_t nm = (size_t)NMAG << m->bits, ns = (size_t)NSIGN << SIGNBITS, nc = (size_t)NCNT << CNTBITS;
     m->mag = malloc(nm * sizeof(cm_slot_t));

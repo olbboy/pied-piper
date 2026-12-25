@@ -682,7 +682,7 @@ size_t jpg_read(jpg_t *j, const uint8_t *in, size_t n, jpg_buf_t *head, jpg_buf_
         }
     }
     size_t same = 0;
-    if (scans && !head->bad && !side->bad) {
+    if (scans && side->n > s0 && !head->bad && !side->bad) {
         uint8_t *t = malloc(at ? at : 1);
         if (t) {
             /* keep what comes out right; a damaged file may be right for a while */
