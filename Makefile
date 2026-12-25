@@ -9,7 +9,7 @@ BIN      = pp
 $(BIN): $(SRC) $(wildcard src/*.h)
 	$(CC) $(CFLAGS) -o $(BIN) $(SRC) $(LDLIBS)
 
-.PHONY: test test-fuzz test-heavy corpus demo demo-video clean
+.PHONY: test test-fuzz test-heavy corpus demo demo-video bench-max bench-max-check clean
 test: $(BIN)
 	sh tests/test-roundtrip.sh
 	sh tests/test-max.sh
@@ -28,7 +28,7 @@ test-heavy: $(BIN) corpus
 	sh tests/test-heavy.sh
 
 corpus:
-	@[ -d bench/corpus ] || python3 bench/gen_corpus.py
+	@[ -f bench/corpus/MANIFEST.json ] || python3 bench/gen_corpus.py
 	@[ -f bench/corpus/video-testsrc2.y4m ] || sh bench/gen_video_corpus.sh
 
 demo: $(BIN)
@@ -38,6 +38,16 @@ demo: $(BIN)
 demo-video: $(BIN)
 	sh bench/demo-video.sh
 
+# The slow modes on real files, each named by its SHA-256. The second target
+# compresses again and compares every archive with the published run.
+BENCH_CSV ?= plans/reports/benchmark-261225-max-results.csv
+bench-max: $(BIN) corpus
+	python3 bench/bench-max.py fetch
+	python3 bench/bench-max.py run bench/results-max.csv
+bench-max-check: $(BIN) corpus
+	python3 bench/bench-max.py fetch
+	python3 bench/bench-max.py check $(BENCH_CSV)
+
 clean:
 	rm -f $(BIN) fuzz-decode
-	rm -rf bench/corpus bench/results.json
+	rm -rf bench/corpus bench/results.json bench/results-max.csv

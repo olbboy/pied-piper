@@ -1,0 +1,560 @@
+[
+ {
+  "name": "alone.mp3",
+  "group": "mp3-dx-audio",
+  "codec": "mp3",
+  "bytes": 1185958,
+  "sha256": "84c87719d37726e85e2d0122f37bacf628ef97ef13f58756556d3a497f6de2ef",
+  "tuned_on": true,
+  "source": {
+   "url": "https://opengameart.org/sites/default/files/Alone.mp3"
+  }
+ },
+ {
+  "name": "battle-theme-a.mp3",
+  "group": "mp3-dx-audio",
+  "codec": "mp3",
+  "bytes": 3289143,
+  "sha256": "6042399782e581d753d616bc703e66483d5eccb5fb687a20c9a552d68c49e620",
+  "tuned_on": true,
+  "source": {
+   "url": "https://opengameart.org/sites/default/files/battleThemeA.mp3"
+  }
+ },
+ {
+  "name": "bossa-nova.mp3",
+  "group": "mp3-dx-audio",
+  "codec": "mp3",
+  "bytes": 1196325,
+  "sha256": "0ee835fd279ac5fa15f9346744cbafc2ba800c1c0671b78ca9abe2b4353402f7",
+  "tuned_on": false,
+  "source": {
+   "url": "https://opengameart.org/sites/default/files/8bit%20Bossa.mp3"
+  }
+ },
+ {
+  "name": "cave-explorer.mp3",
+  "group": "mp3-dx-audio",
+  "codec": "mp3",
+  "bytes": 1177289,
+  "sha256": "7815210480b7bdbbdfadd37b151554be8df114888a4667435733652b3c9f8e24",
+  "tuned_on": false,
+  "source": {
+   "url": "https://opengameart.org/sites/default/files/caveexplorer_hq.mp3"
+  }
+ },
+ {
+  "name": "chippey.mp3",
+  "group": "mp3-dx-audio",
+  "codec": "mp3",
+  "bytes": 1504843,
+  "sha256": "4a41e689f29ebd6107254d4e80834d879969f66365c0325fed603361f2193b12",
+  "tuned_on": true,
+  "source": {
+   "url": "https://opengameart.org/sites/default/files/song.mp3_0.mp3"
+  }
+ },
+ {
+  "name": "cyberpunk-moonlight-sonata.mp3",
+  "group": "mp3-dx-audio",
+  "codec": "mp3",
+  "bytes": 2338920,
+  "sha256": "75da0c212b36cab3556dfe2928d10d996fa4a6e4ad1e068e06a565389cc2c90c",
+  "tuned_on": false,
+  "source": {
+   "url": "https://opengameart.org/sites/default/files/Cyberpunk%20Moonlight%20Sonata_0.mp3"
+  }
+ },
+ {
+  "name": "eye-of-the-storm.mp3",
+  "group": "mp3-dx-audio",
+  "codec": "mp3",
+  "bytes": 926741,
+  "sha256": "3f25710090659287e3f184a2968af8c965b1480eb6d7665b0a0c43866eb8af85",
+  "tuned_on": true,
+  "source": {
+   "url": "https://opengameart.org/sites/default/files/Eye%20of%20the%20Storm.mp3"
+  }
+ },
+ {
+  "name": "funked-up.mp3",
+  "group": "mp3-dx-audio",
+  "codec": "mp3",
+  "bytes": 1329549,
+  "sha256": "57cd81254a0f4e068535c5421f93b586514332ad2377f81aea190dd91659fff3",
+  "tuned_on": false,
+  "source": {
+   "url": "https://opengameart.org/sites/default/files/Funked%20Up.mp3"
+  }
+ },
+ {
+  "name": "glowsphere.mp3",
+  "group": "mp3-dx-audio",
+  "codec": "mp3",
+  "bytes": 10995408,
+  "sha256": "7a31e7190e33e7620ab8ced6e3e71b8e74ab40e4168722c1b64e13d807effc24",
+  "tuned_on": false,
+  "source": {
+   "url": "https://opengameart.org/sites/default/files/Glowsphere.mp3"
+  }
+ },
+ {
+  "name": "go-lucky.mp3",
+  "group": "mp3-dx-audio",
+  "codec": "mp3",
+  "bytes": 1393247,
+  "sha256": "818392502ed6cf76b18e9d80460e557d7fafaff65ee52c52a255234320be8b0e",
+  "tuned_on": false,
+  "source": {
+   "url": "https://opengameart.org/sites/default/files/golucky.mp3_0.mp3"
+  }
+ },
+ {
+  "name": "1918.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 3448828,
+  "sha256": "5ea4cebdb521ed9310398e835fb05e0a532abde7bb8426da800b6bfa5a15f6fe",
+  "tuned_on": true,
+  "source": {
+   "pypi": "arcade==3.3.3",
+   "path": "arcade/resources/assets/music/1918.mp3"
+  }
+ },
+ {
+  "name": "Breakfast-Machine.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 2089697,
+  "sha256": "07b379f2c06f130344871f04a22f81d8b283f5de1b12b735bb65479930b49d4a",
+  "tuned_on": false,
+  "source": {
+   "url": "https://registry.npmjs.org/breakfast-machine/-/breakfast-machine-1.0.0.tgz",
+   "path": "package/audio/Breakfast-Machine.mp3"
+  }
+ },
+ {
+  "name": "Jazz-In-Paris.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 4110593,
+  "sha256": "3e3c422a64afb3e02aae35d936a313eb4736ddde4c122300d4b517ceb32c5e1e",
+  "tuned_on": false,
+  "source": {
+   "url": "https://storage.googleapis.com/exoplayer-test-media-0/Jazz_In_Paris.mp3"
+  }
+ },
+ {
+  "name": "To-be-happy.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 3970152,
+  "sha256": "5d6150b73b3e63b65b26a0c6fc868d89578a9449ab3ce8ef3bdbae926acc3092",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/p/pink-pony/pink-pony-data_1.4.1-3.1build3_all.deb",
+   "path": "usr/share/games/pink-pony/music/To be happy.mp3"
+  }
+ },
+ {
+  "name": "acousticbreeze.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 2200868,
+  "sha256": "371426529a2d52974d6dfe150fe03653ae3e6a2528b14e7cfc45be7d98e2b594",
+  "tuned_on": false,
+  "source": {
+   "url": "https://registry.npmjs.org/minimusic/-/minimusic-1.1.0.tgz",
+   "path": "package/data/acousticbreeze.mp3"
+  }
+ },
+ {
+  "name": "demo-cbr.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 1143117,
+  "sha256": "8a3e0aaf53252fd7c7ff7deff5d9e38ccc9dc58e5fe96ce1d32460f34ce577b9",
+  "tuned_on": false,
+  "source": {
+   "url": "https://registry.npmjs.org/mp3-duration/-/mp3-duration-1.1.0.tgz",
+   "path": "package/tests/demo - cbr.mp3"
+  }
+ },
+ {
+  "name": "demo-vbr.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 6722560,
+  "sha256": "dd3f75ad87ec326f5c971b8fc38a993fb813414a899848235322c422c9b70ff0",
+  "tuned_on": false,
+  "source": {
+   "url": "https://registry.npmjs.org/mp3-duration/-/mp3-duration-1.1.0.tgz",
+   "path": "package/tests/demo - vbr.mp3"
+  }
+ },
+ {
+  "name": "dubstep.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 1749576,
+  "sha256": "728ce0a27616edacd96451b6089de33cea14c667e7869948d1364bfb67ba5235",
+  "tuned_on": false,
+  "source": {
+   "url": "https://registry.npmjs.org/minimusic/-/minimusic-1.1.0.tgz",
+   "path": "package/data/dubstep.mp3"
+  }
+ },
+ {
+  "name": "epic.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 2500022,
+  "sha256": "fdbc19e59d462076a1e872f37a3134632478ac84162a647a4ca5b020f4a5bc79",
+  "tuned_on": true,
+  "source": {
+   "url": "https://registry.npmjs.org/minimusic/-/minimusic-1.1.0.tgz",
+   "path": "package/data/epic.mp3"
+  }
+ },
+ {
+  "name": "frontiers.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 4407769,
+  "sha256": "a0b1f65897eb122c1748ba08d5a376029750a1b035bf0202ebbeb9fd0176fd28",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/a/asc-music/asc-music_1.3-6_all.deb",
+   "path": "usr/share/games/asc/music/frontiers.mp3"
+  }
+ },
+ {
+  "name": "funkyrobot.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 5125278,
+  "sha256": "4d048536f8c3ed539c38ac9a9bf844858914d4d11a0bd22822c273e46062d918",
+  "tuned_on": false,
+  "source": {
+   "pypi": "arcade==3.3.3",
+   "path": "arcade/resources/assets/music/funkyrobot.mp3"
+  }
+ },
+ {
+  "name": "game-start-01-start-of-1812-overture.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 184056,
+  "sha256": "5981bb279424251430d230d0874c2173a027d56e96027c9d46290daa730a13be",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/t/triplea/triplea_1.9.0.0.7062-2_all.deb",
+   "path": "usr/share/games/triplea/assets/sounds/preindustrial/game_start/game_start_01_start_of_1812_overture.mp3"
+  }
+ },
+ {
+  "name": "game-start-02-serious-epic-theme.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 208440,
+  "sha256": "888a17f56319b720fb9e450fdc34bc77f5c7794ad6bb0492422d05d3652c7d34",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/t/triplea/triplea_1.9.0.0.7062-2_all.deb",
+   "path": "usr/share/games/triplea/assets/sounds/misc/game_start/game_start_02_serious_epic_theme.mp3"
+  }
+ },
+ {
+  "name": "idle-tune.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 1043147,
+  "sha256": "9892042621bedf44e06295c6bc3930684c485c84f8451daad2bba2ac0eb5916b",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/v/vonsh/vonsh_1.0+ds-0.1_amd64.deb",
+   "path": "usr/share/games/vonsh/idle_tune.mp3"
+  }
+ },
+ {
+  "name": "machine-wars.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 2905989,
+  "sha256": "e7b0337656a1dd9c4809bb9a620a015c1bc3898d7dde6ba2e2a0e7c0ce12313b",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/a/asc-music/asc-music_1.3-6_all.deb",
+   "path": "usr/share/games/asc/music/machine_wars.mp3"
+  }
+ },
+ {
+  "name": "machinery.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 3701124,
+  "sha256": "cfc878e6bdbdc49dadc8cae9789ef0d7c95798fa83b017bcaa93cce0d3b9dd38",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/sounds/ambient/machinery.mp3"
+  }
+ },
+ {
+  "name": "play-tune.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 961936,
+  "sha256": "e78c88e43c6644f679319100ea3ad3c016f119f27565c8e4763dd506d49d8911",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/v/vonsh/vonsh_1.0+ds-0.1_amd64.deb",
+   "path": "usr/share/games/vonsh/play_tune.mp3"
+  }
+ },
+ {
+  "name": "play.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 965128,
+  "sha256": "109b13544764506482eaa2b2f3138b91e6a1d9a791c6474b37252d839cc534b1",
+  "tuned_on": true,
+  "source": {
+   "url": "https://storage.googleapis.com/exoplayer-test-media-0/play.mp3"
+  }
+ },
+ {
+  "name": "rulei-planet.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 1725110,
+  "sha256": "2f325c346b7c0adf0719ec5e2feea13121c37a228e7324b2f2e6e3b5f20e62b3",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/sounds/ambient/rulei planet.mp3"
+  }
+ },
+ {
+  "name": "rulei-space.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 1059362,
+  "sha256": "4da5e000206a45e9bf782b982d5b764642a38f0f8c712a38d219ac9a29fa4576",
+  "tuned_on": true,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
+   "path": "usr/share/games/endless-sky/sounds/ambient/rulei space.mp3"
+  }
+ },
+ {
+  "name": "time-to-strike.mp3",
+  "group": "mp3-independent",
+  "codec": "mp3",
+  "bytes": 3242969,
+  "sha256": "a330211d1a8ce1ab6ea19cc4a02e207a8cd4cede4f3946f9a0012c7d0523de54",
+  "tuned_on": false,
+  "source": {
+   "url": "http://archive.ubuntu.com/ubuntu/pool/universe/a/asc-music/asc-music_1.3-6_all.deb",
+   "path": "usr/share/games/asc/music/time_to_strike.mp3"
+  }
+ },
+ {
+  "name": "tsc.js",
+  "group": "general",
+  "codec": "lz",
+  "bytes": 5897721,
+  "sha256": "113d5ce713ec89581ed77a66c88272d8db18c1c38c97729ceb32fc461a49deaa",
+  "tuned_on": false,
+  "source": {
+   "url": "https://registry.npmjs.org/typescript/-/typescript-5.4.5.tgz",
+   "path": "package/lib/tsc.js"
+  }
+ },
+ {
+  "name": "countries-50m.json",
+  "group": "general",
+  "codec": "lz",
+  "bytes": 756420,
+  "sha256": "04342cdc1e3016bcd7db1630de95684d67b79fe3c8c460321e87aef469502394",
+  "tuned_on": false,
+  "source": {
+   "url": "https://registry.npmjs.org/world-atlas/-/world-atlas-2.0.2.tgz",
+   "path": "package/countries-50m.json"
+  }
+ },
+ {
+  "name": "sql-wasm.wasm",
+  "group": "general",
+  "codec": "lz",
+  "bytes": 655300,
+  "sha256": "d7e61b828523001f26ce0b3f88dabcf6c12e5e6edf80eb4f08b26ac7b946ff88",
+  "tuned_on": false,
+  "source": {
+   "url": "https://registry.npmjs.org/sql.js/-/sql.js-1.10.3.tgz",
+   "path": "package/dist/sql-wasm.wasm"
+  }
+ },
+ {
+  "name": "peppers3.tif",
+  "group": "general",
+  "codec": "lz",
+  "bytes": 786568,
+  "sha256": "109a02c09a355ae791985851667dbd1200d60dc485c478f324b43284209e8a69",
+  "tuned_on": false,
+  "source": {
+   "pypi": "pygame_ce==2.5.9",
+   "platform": "manylinux2014_x86_64",
+   "python": "313",
+   "path": "pygame/examples/data/peppers3.tif"
+  }
+ },
+ {
+  "name": "libharfbuzz-9d51085f.so.0.61510.0",
+  "group": "general",
+  "codec": "lz",
+  "bytes": 2015265,
+  "sha256": "68001e5ea502f74ab5a838c7574fb632bf497db7315ddd9e4485a0fc38227832",
+  "tuned_on": false,
+  "source": {
+   "pypi": "pygame_ce==2.5.9",
+   "platform": "manylinux2014_x86_64",
+   "python": "313",
+   "path": "pygame_ce.libs/libharfbuzz-9d51085f.so.0.61510.0"
+  }
+ },
+ {
+  "name": "house_lo.wav",
+  "group": "general",
+  "codec": "lz",
+  "bytes": 78464,
+  "sha256": "0750707c568f22c4b169ab21fa281523f604f5241dd410974539d200ab0dba76",
+  "tuned_on": false,
+  "source": {
+   "pypi": "pygame_ce==2.5.9",
+   "platform": "manylinux2014_x86_64",
+   "python": "313",
+   "path": "pygame/examples/data/house_lo.wav"
+  }
+ },
+ {
+  "name": "battery-soc-4m.f64",
+  "group": "telemetry",
+  "codec": "ts",
+  "bytes": 4000000,
+  "sha256": "e8309f6a4f4de2ada3c86bc256c9e1b88c84ff5d3dd838b31145f71c8cedeffa",
+  "tuned_on": true,
+  "source": {
+   "generated": "battery-soc.f64"
+  }
+ },
+ {
+  "name": "grid-freq-4m.f64",
+  "group": "telemetry",
+  "codec": "ts",
+  "bytes": 4000000,
+  "sha256": "f1b2cd2e72122413eae3e98031d9e957704ceab92744e2323f9b3b615e537149",
+  "tuned_on": true,
+  "source": {
+   "generated": "grid-freq.f64"
+  }
+ },
+ {
+  "name": "historian-timestamped-4m.f64",
+  "group": "telemetry",
+  "codec": "ts",
+  "bytes": 4000000,
+  "sha256": "1bb897513a642e32e4aa79a933eab8e296a6300bda62681e869213d69ffdbff3",
+  "tuned_on": true,
+  "source": {
+   "generated": "historian-timestamped.f64"
+  }
+ },
+ {
+  "name": "noise-worstcase.f64",
+  "group": "telemetry",
+  "codec": "ts",
+  "bytes": 2000000,
+  "sha256": "e5a5126bc2e73c024bc4548e229b870c0cd1660c49f7ab19bbfc98fb8e0b00d5",
+  "tuned_on": true,
+  "source": {
+   "generated": "noise-worstcase.f64"
+  }
+ },
+ {
+  "name": "pv-power-4m.f64",
+  "group": "telemetry",
+  "codec": "ts",
+  "bytes": 4000000,
+  "sha256": "f3eafbce963b9ec4d7250322a5b289ad9328d88a9bfc5aca704e1847755d488c",
+  "tuned_on": true,
+  "source": {
+   "generated": "pv-power.f64"
+  }
+ },
+ {
+  "name": "scada-interleaved-4m.f64",
+  "group": "telemetry",
+  "codec": "ts",
+  "bytes": 4000000,
+  "sha256": "623f5e51edc043e7da7dd35b00de7fe6b01ad5040e8aebd31f6a821951d1fcff",
+  "tuned_on": true,
+  "source": {
+   "generated": "scada-interleaved.f64"
+  }
+ },
+ {
+  "name": "sensor-nan-gaps-4m.f64",
+  "group": "telemetry",
+  "codec": "ts",
+  "bytes": 4000000,
+  "sha256": "c6720eede365ed50bee537d5c19d134dfaef63ba0887d348ce44d83e63a1a918",
+  "tuned_on": true,
+  "source": {
+   "generated": "sensor-nan-gaps.f64"
+  }
+ },
+ {
+  "name": "sensor-resting-4m.f64",
+  "group": "telemetry",
+  "codec": "ts",
+  "bytes": 4000000,
+  "sha256": "a65443b772d3ef45568ec103c41878c8b5836e81ff1b17633258518e2d05572a",
+  "tuned_on": true,
+  "source": {
+   "generated": "sensor-resting.f64"
+  }
+ },
+ {
+  "name": "bedroom-720p.yuv",
+  "group": "video",
+  "codec": "vid",
+  "bytes": 11059200,
+  "sha256": "701cc0803471dc15fe09447856180f4a91ec5524888a855b781b58877547446e",
+  "tuned_on": false,
+  "source": {
+   "url": "https://storage.googleapis.com/exoplayer-test-media-1/mp4/android-screens-10s.mp4",
+   "frames": [
+    60,
+    8
+   ]
+  },
+  "geometry": "1280x720"
+ },
+ {
+  "name": "cat-360p.yuv",
+  "group": "video",
+  "codec": "vid",
+  "bytes": 5184000,
+  "sha256": "55375a7ff43bb7964c75bc849f21327639794bad4a03e277321026f74e61ad9e",
+  "tuned_on": false,
+  "source": {
+   "url": "https://storage.googleapis.com/exoplayer-test-media-1/mp4/dizzy-with-tx3g.mp4",
+   "frames": [
+    60,
+    20
+   ]
+  },
+  "geometry": "480x360"
+ }
+]

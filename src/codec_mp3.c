@@ -20,16 +20,18 @@
 /* ---------------- model state ----------------
  * The numbers below were tuned on eight files that are kept out of every
  * published figure; see plans/reports. */
-#define NCOEF     24           /* contexts per magnitude decision */
+#define NCOEF     29           /* contexts per magnitude decision */
 #define COEF_BITS 19           /* slots per context, log2, at most */
 #define NIN       (NCOEF + 2)  /* plus a bias and the match model */
 #define NSETS     6            /* weight sets voting on a magnitude */
 #define SETMAX    1024
-#define NSIGN     13           /* contexts per sign */
+#define NSIGN     16           /* contexts per sign */
 #define SIGN_BITS 16
 #define NGEN      10           /* contexts per side-information bit */
 #define GEN_BITS  18
-#define NLMS      20           /* neighbours in the magnitude estimate */
+#define NLMS      25           /* neighbours in the magnitude estimate */
+#define REC_MAX   16384        /* granules remembered per channel */
+#define NSIG      32           /* bands in the outline of a granule */
 
 #define LINES (576 + 32)       /* guard lines on both sides */
 #define PAD 16
@@ -68,6 +70,17 @@ typedef struct {
     uint32_t mptr[2], mref[2], mrun[2];
     uint64_t mwin[2];
 
+    /* The same, but forgiving. Music repeats itself without repeating its bits, so
+     * this keeps an outline of every granule and looks for the stretch that
+     * sounded most like the present; what followed it then is a good guess at what
+     * follows now. Twice over: once going by the last couple of granules, which
+     * suits short loops, and once by a second or so, which suits whole phrases. */
+    uint8_t  *rlev[2];         /* 576 signed levels a granule, see rec_level */
+    uint8_t  *rsig[2];         /* its outline */
+    uint8_t  *rcls[2];         /* kind of block and stereo mode */
+    uint16_t *rdis[2][2];      /* how unlike the present the run up to it was */
+    int       rcap, rn[2];
+
     int32_t lms[4][24][NLMS];  /* online estimate of a magnitude from its neighbours */
     mp3_pred_t snd;            /* the sound so far, for signed predictions */
     int32_t perr[2][LINES];    /* how far off they have been, per line */
@@ -101,7 +114,11 @@ typedef struct {
 static void model_free(model_t *m) {
     if (!m) return;
     free(m->coef); free(m->sign); free(m->gen);
-    for (int c = 0; c < 2; c++) { free(m->mbuf[c]); free(m->mtab[c]); }
+    for (int c = 0; c < 2; c++) {
+        free(m->mbuf[c]); free(m->mtab[c]);
+        free(m->rlev[c]); free(m->rsig[c]); free(m->rcls[c]);
+        free(m->rdis[0][c]); free(m->rdis[1][c]);
+    }
     free(m);
 }
 
@@ -117,10 +134,17 @@ static model_t *model_new(size_t n) {
     m->sign = malloc(ns * sizeof(cm_slot_t));
     m->gen  = malloc(ng * sizeof(cm_slot_t));
     int ok = m->coef && m->sign && m->gen;
+    m->rcap = n / 64 + 16 > REC_MAX ? REC_MAX : (int)(n / 64 + 16);
     for (int c = 0; c < 2; c++) {
         m->mbuf[c] = calloc((size_t)1 << MBUF_BITS, 1);
         m->mtab[c] = calloc((size_t)1 << MTAB_BITS, sizeof(uint32_t));
-        ok = ok && m->mbuf[c] && m->mtab[c];
+        m->rlev[c] = malloc((size_t)m->rcap * 576);
+        m->rsig[c] = malloc((size_t)m->rcap * NSIG);
+        m->rcls[c] = malloc((size_t)m->rcap);
+        m->rdis[0][c] = malloc((size_t)m->rcap * sizeof(uint16_t));
+        m->rdis[1][c] = malloc((size_t)m->rcap * sizeof(uint16_t));
+        ok = ok && m->mbuf[c] && m->mtab[c] && m->rlev[c] && m->rsig[c] && m->rcls[c] &&
+             m->rdis[0][c] && m->rdis[1][c];
     }
     if (!ok) { model_free(m); return NULL; }
     cm_slots_init(m->coef, nc);
@@ -367,6 +391,62 @@ static void match_add(model_t *m, int c, int sym) {
     m->mbuf[c][m->mptr[c]++ & mask] = (uint8_t)sym;
 }
 
+/* ---------------- repeats of the sound ---------------- */
+
+/* Amplitude in eighths of an octave, 0 for silence, plus the sign on top. */
+CM_INLINE uint8_t rec_level(int32_t v) {
+    uint32_t a = (uint32_t)(v < 0 ? -v : v);
+    if (a < 1 << 13) return 0;
+    int l = 31 - __builtin_clz(a), q = (l - 13) * 8 + (int)((a >> (l - 3)) & 7) + 1;
+    return (uint8_t)((q > 127 ? 127 : q) | (v < 0 ? 128 : 0));
+}
+CM_INLINE uint32_t rec_amp(int q) {
+    if (!q) return 0;
+    q--;
+    return ((uint32_t)(2 * (8 + (q & 7)) + 1) << (q >> 3)) << 9;
+}
+
+/* The earlier granule whose lead-up sounds most like ours, or -1. */
+static int rec_find(const model_t *m, int far, int ch, int cls, int *dist) {
+    int n = m->rn[ch], best = -1, bd = 1 << 30;
+    const uint16_t *d = m->rdis[far][ch], *d0 = m->rdis[far][0];
+    int both = ch && m->rn[0] > n;       /* the left one is a granule ahead */
+    for (int i = 1; i < n; i++) {
+        int v = both ? (d[i - 1] + 2 * d0[i]) / 3 : d[i - 1];
+        if (m->rcls[ch][i] != cls) v += 200;
+        if (v <= bd) { bd = v; best = i; }
+    }
+    *dist = best < 0 ? 0 : bd;
+    return best;
+}
+
+CM_HOT
+static void rec_add(model_t *m, int ch, int cls, const int32_t *x) {
+    static const uint16_t edge[NSIG + 1] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 19, 22, 26, 30,
+        35, 41, 48, 56, 65, 76, 88, 102, 119, 138, 161, 187, 217, 252, 310, 400};
+    int n = m->rn[ch];
+    if (n >= m->rcap) return;
+    uint8_t *lev = m->rlev[ch] + (size_t)n * 576, *sg = m->rsig[ch] + (size_t)n * NSIG;
+    for (int j = 0; j < 576; j++) lev[j] = rec_level(x[j]);
+    for (int b = 0; b < NSIG; b++) {
+        int64_t e = 0;
+        for (int j = edge[b]; j < edge[b + 1]; j++) e += x[j] < 0 ? -(int64_t)x[j] : x[j];
+        e /= edge[b + 1] - edge[b];
+        sg[b] = rec_level(e > INT32_MAX ? INT32_MAX : (int32_t)e);
+    }
+    uint16_t *d = m->rdis[0][ch], *f = m->rdis[1][ch];
+    for (int i = n - 1; i >= 0; i--) {
+        const uint8_t *o = m->rsig[ch] + (size_t)i * NSIG;
+        int t = 0;
+        for (int b = 0; b < NSIG; b++) t += o[b] > sg[b] ? o[b] - sg[b] : sg[b] - o[b];
+        d[i] = (uint16_t)(t + (i ? d[i - 1] / 2 : 1000));
+        f[i] = (uint16_t)(t + (i ? f[i - 1] * 7 / 8 : 6000));
+    }
+    d[n] = f[n] = 60000;
+    m->rcls[ch][n] = (uint8_t)cls;
+    m->rn[ch] = n + 1;
+}
+
 /* ---------------- one granule of one channel ---------------- */
 
 /* The step size of every line, and where each bitstream position sits on the
@@ -465,6 +545,18 @@ static void code_granule(model_t *m, const mp3_hdr_t *h, mp3_gr_t *g, int ch) {
         R[j] = rescale(m, m->avg[ch][PAD + j], m->avgg[ch][PAD + j], step[j]);
     }
 
+    /* and what followed the last time it sounded like this */
+    int32_t Q_[2][LINES], *Q = Q_[0] + PAD, *F = Q_[1] + PAD;
+    const uint8_t *rl[2];
+    int rcls = g->block_type | h->ms << 2, rq[2], ragree[2] = {0, 0};
+    memset(Q_, 0, sizeof Q_);
+    for (int f = 0; f < 2; f++) {
+        int dist, at = rec_find(m, f, ch, rcls, &dist);
+        rl[f] = at < 0 ? NULL : m->rlev[ch] + (size_t)at * 576;
+        rq[f] = at < 0 ? 31 : cap(qlog(dist) / 2, 31);
+        if (rl[f]) for (int j = 0; j < 576; j++) Q_[f][PAD + j] = mp3p_requant(rec_amp(rl[f][j] & 127), step[j]);
+    }
+
     /* what the sound so far says this granule should be */
     int32_t P[576], dqx[576];
     mp3p_predict(&m->snd, ch, g->block_type, g->end, P);
@@ -532,12 +624,14 @@ static void code_granule(model_t *m, const mp3_hdr_t *h, mp3_gr_t *g, int ch) {
 
         /* how well the other channel, and the previous granule, have been
          * predicting this one just above here */
-        int eo = 0, ea = 0, bo = 0;
+        int eo = 0, ea = 0, bo = 0, eq = 0, ef = 0;
         for (int z = 1; z <= 4; z++) {
             int d1 = X[j + z] - C[j + z], d2 = X[j + z] - A[j + z];
+            int d3 = X[j + z] - Q[j + z], d4 = X[j + z] - F[j + z];
+            eq += d3 < 0 ? -d3 : d3; ef += d4 < 0 ? -d4 : d4;
             eo += d1 < 0 ? -d1 : d1; ea += d2 < 0 ? -d2 : d2; bo += d1;
         }
-        int qeo = qlog(eo >> 1), qea = qlog(ea >> 1);
+        int qeo = qlog(eo >> 1), qea = qlog(ea >> 1), qeq = qlog(eq >> 1), qef = qlog(ef >> 1);
         if (i_region != (j < r1x ? 0 : j < r2x ? 1 : j < bv ? 2 : 3)) {
             i_region = j < r1x ? 0 : j < r2x ? 1 : j < bv ? 2 : 3; rmax = 0;
         }
@@ -545,7 +639,9 @@ static void code_granule(model_t *m, const mp3_hdr_t *h, mp3_gr_t *g, int ch) {
 
         int32_t ft[NLMS] = {
             X[j + 1], X[j + 2], X[j + 3], X[j + 4], X[j + 5] + X[j + 6], A[j], A[j - 1], A[j + 1], A[j - 2] + A[j + 2],
-            B[j], B[j - 1] + B[j + 1], R[j], R[j - 1], R[j + 1], R[j - 2] + R[j + 2], C[j], C[j - 1], C[j + 1], C[j - 2] + C[j + 2], 16 };
+            B[j], B[j - 1] + B[j + 1], R[j], R[j - 1], R[j + 1], R[j - 2] + R[j + 2], C[j], C[j - 1], C[j + 1], C[j - 2] + C[j + 2], 16,
+            Q[j], Q[j - 1] + Q[j + 1], Q[j - 2] + Q[j + 2],
+            F[j], F[j - 1] + F[j + 1] };
         int32_t *lw = m->lms[ch + 2 * shortb][b];
         int64_t acc = 0, pw = 256;
         for (int k = 0; k < NLMS; k++) {
@@ -594,6 +690,12 @@ static void code_granule(model_t *m, const mp3_hdr_t *h, mp3_gr_t *g, int ch) {
         cc[21] = K(qmp, qme, qe, 0);
         cc[22] = K(qmp, ql, md, bl);
         cc[23] = K(qlog(mp), qme, t, u1);
+        int qq = qlog(Q[j]), qf = qlog(F[j]);
+        cc[24] = K(qq, rq[0], qeq, bl);
+        cc[25] = K(qq, qlog(Q[j - 1]), qlog(Q[j + 1]), qe / 2);
+        cc[26] = K(qfine(Q[j]), ql / 2, qeq / 2, rq[0] / 2);
+        cc[27] = K(qf, rq[1], qef, qe / 2);
+        cc[28] = K(qf, qq, ql / 2, cap(qeq - qef + 8, 16));
         for (int k = 0; k < NCOEF; k++) {
             uint32_t hh = cm_hash(cc[k], (uint32_t)k * 31 + 5) >> (32 - m->cbits);
             c.base[k] = &m->coef[((size_t)k << m->cbits) + (hh & ~15u)];
@@ -602,7 +704,7 @@ static void code_granule(model_t *m, const mp3_hdr_t *h, mp3_gr_t *g, int ch) {
         if (c.msym > 120) c.msym = -1;
         c.mconf = mconf * 48;
         c.max = lim[j];
-        c.sel[0] = 0;
+        c.sel[0] = cap(qeq / 5, 7) + 8 * cap(qef / 5, 7);
         c.sel[1] = cap(ql * 2 / 3, 63);
         c.sel[2] = b + 22 * bl;
         c.sel[3] = t;
@@ -643,6 +745,8 @@ static void code_granule(model_t *m, const mp3_hdr_t *h, mp3_gr_t *g, int ch) {
             int lo = odds > 2047 ? 2047 : odds < -2047 ? -2047 : (int)odds;
             int ps = P[j] ? (P[j] < 0 ? 2 : 1) : 0, al = lo < 0 ? -lo : lo;
             int qlo = al < 4 ? al >> 1 : cap(qlog(al), 40);
+            int rs[2];
+            for (int f = 0; f < 2; f++) rs[f] = rl[f] && rl[f][j] & 127 ? 1 + (rl[f][j] >> 7) : 0;
             uint32_t sc[NSIGN] = {
                 K(ps, qlo, md, 1),
                 K(ps, qlo, trust, 2),
@@ -657,6 +761,9 @@ static void code_granule(model_t *m, const mp3_hdr_t *h, mp3_gr_t *g, int ch) {
                 K(s1, sp, Sp[j + 1] + 1, md),
                 K(so, qeo, cap(agree + 8, 16), md),
                 K(s1, s2, sp, S[j + 3] + 1),
+                K(rs[0], rq[0], cap(ragree[0] + 8, 16), 0),
+                K(rs[0], qeq, cap(ragree[0] + 8, 16), vq),
+                K(rs[1], qef, cap(ragree[1] + 8, 16), rs[0]),
             };
             int es = -1;
             if (ms > 0 && (ms >> 1) == cap(v, 127)) es = ms & 1;
@@ -664,6 +771,8 @@ static void code_granule(model_t *m, const mp3_hdr_t *h, mp3_gr_t *g, int ch) {
                                 cap(qlo, 31) + 32 * cap(trust / 6, 5), es, mconf * 48, -lo);
             g->neg[pos_of[j]] = (uint8_t)neg;
             sg = neg ? -1 : 1;
+            for (int f = 0; f < 2; f++)
+                if (rs[f]) ragree[f] = ragree[f] * 7 / 8 + ((rs[f] == 2) == neg ? 2 : -2);
             if (So[j]) agree = (agree * 7) / 8 + (So[j] == sg ? 2 : -2);
         }
         S[j] = (int8_t)sg;
@@ -689,6 +798,7 @@ static void code_granule(model_t *m, const mp3_hdr_t *h, mp3_gr_t *g, int ch) {
         m->avgg[ch][PAD + j] = step[j];
     }
     m->hpos[ch] = (m->hpos[ch] + 2) % 3;
+    rec_add(m, ch, rcls, dqx);
 
     if (h->nch == 2 && ch == 0)
         for (int j = 0; j < 576; j++) m->e0[PAD + j] = dqx[j] - P[j];
@@ -992,7 +1102,7 @@ static int code_frame(model_t *m, seq_t *q, const mp3_hdr_t *h, mp3_frame_t *f,
     }
     uint32_t c1[NGEN] = {0, (uint32_t)m->last[0][0].scfsi, 1, 2, 3, 4, 5};
     f->priv = (int)code_val(m, (uint32_t)f->priv, 5, F_PRIV, c1);
-    for (int c = 0; c < h->nch; c++) {
+    for (int c = 0; c < h->nch && c < 2; c++) {
         uint32_t p = m->last[0][c].scfsi, o = c ? f->g[0][0].scfsi : 16u;
         uint32_t c2[NGEN] = {(uint32_t)c, p << 4 | (uint32_t)c, o << 8 | (uint32_t)c, p << 12 | o << 4,
                              (uint32_t)m->last[1][c].block_type | 0x10000u, 6, 7};
