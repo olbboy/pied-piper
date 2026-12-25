@@ -100,6 +100,17 @@ Trong mã mới, fuzz và bộ thử tự sinh bắt được ba lỗi trước 
 | Lớp đóng gói JPEG/zip, định dạng cuối | 54.719 | 0 |
 | Block v3 bị phá ngẫu nhiên (`make test-fuzz`) | 480 | 0 |
 
+Đợt dài sau đó, hai vòng nối tiếp trên cùng kho mồi, khoảng 45 phút cho mỗi bộ:
+
+| Bộ | Vòng 1 | Vòng 2, sau khi sửa |
+|---|---:|---:|
+| Bộ giải block | 12.299 | 12.485 |
+| Bộ đọc archive | 16.881, dừng ở lỗi số 3 | 27.143 |
+| Khứ hồi | 3.154 | 4.784 |
+| Lớp đóng gói JPEG/zip | 15.784 | 13.364 |
+
+Vòng 2 không tìm thêm lỗi nào.
+
 Bộ mô hình chậm nên số lượt thấp so với fuzz thông thường. Độ phủ gần như đứng yên chứ chưa đứng hẳn.
 
 **Còn lại:** file độc không làm hỏng bộ nhớ theo mọi phép thử ở đây, nhưng vẫn bắt được máy chạy lâu và tốn RAM, vì mô hình chậm. Chưa có ai bên ngoài kiểm độc lập.
