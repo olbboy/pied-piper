@@ -50,7 +50,7 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 
 ## 8. Cảm biến: bắt kịp Pcodec
 
-**Đã biết:** trên dữ liệu thật, `ts` lớn hơn Pcodec mức 8 là 15% và thua 8 trên 12 bảng, vì cột có nhiễu làm tròn, cột quá 7 chữ số thập phân, cột rỗng, và bảng nhiều cột trong một file. File CSV thì `pp -x` nhỏ nhất, và xếp lại theo cột còn giảm thêm 12–16% trên hai file thử.
+**Đã biết:** trên dữ liệu thật, `ts` lớn hơn Pcodec mức 8 là 15% và thua 8 trên 12 bảng, vì cột có nhiễu làm tròn, cột quá 7 chữ số thập phân, cột rỗng, và bảng nhiều cột trong một file.
 
 **Mốc:** `ts` nhỏ hơn Pcodec mức 8 trên tổng, đo trên dữ liệu khác với 12 bảng đã dùng để tìm lỗi; bảng gộp không lớn hơn nén từng cột quá 5%. Mốc xa hơn là OpenZL có huấn luyện: nhỏ hơn cả `pp -x` 7% trên 10 bảng, mà giải nhanh hơn khoảng 900 lần. Đề xuất cách làm: [ba giai đoạn](plans/plan-261225-ts-three-stages.md).
 
@@ -62,6 +62,7 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 
 ## Đã xong
 
+- **CSV theo cột** (25/12/2026): `-x` nhỏ hơn trước 31% trên 9 file cảm biến thật, 238 MB, và nhỏ hơn `xz` 53% ([báo cáo](plans/reports/benchmark-261225-2100-pied-piper-csv-codec-report.md)). Còn mở: tốc độ, hiện 0,2–1 MB/s.
 - **JPEG** (25/12/2026): giảm 22,19% trên 54 ảnh của mốc, Lepton 18,30%. Tốc độ 0,21 MB/s, Lepton 8 MB/s.
 
 ## Đã thử và bỏ

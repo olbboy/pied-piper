@@ -1,0 +1,97 @@
+set,file,tool,bytes,out_bytes,compress_mb_s,restore_mb_s
+compare,pv2105-inverter,pp -x before,18700465,1885393,0.19,0.18
+compare,pv2105-inverter,pp -x -b 64 before,18700465,1782165,0.17,0.19
+compare,pv2105-inverter,zstd 19,18700465,3484229,0.79,358.62
+compare,pv2105-inverter,xz 9e,18700465,3293384,0.58,67.07
+compare,pv2105-inverter,"openzl, trained",18700465,1771822,35.90,214.29
+compare,pv2105-environment,pp -x before,4119591,9694,0.16,0.17
+compare,pv2105-environment,pp -x -b 64 before,4119591,9694,0.17,0.16
+compare,pv2105-environment,zstd 19,4119591,97773,0.93,1419.68
+compare,pv2105-environment,xz 9e,4119591,34724,0.36,239.26
+compare,pv2105-environment,"openzl, trained",4119591,8424,91.06,321.75
+compare,pv2107-irradiance,pp -x before,13990782,475272,0.20,0.21
+compare,pv2107-irradiance,pp -x -b 64 before,13990782,463013,0.16,0.23
+compare,pv2107-irradiance,zstd 19,13990782,1363292,1.07,684.46
+compare,pv2107-irradiance,xz 9e,13990782,1070304,0.61,142.33
+compare,pv2107-irradiance,"openzl, trained",13990782,522437,57.84,332.86
+compare,pv2107-meter,pp -x before,6319525,157314,0.25,0.24
+compare,pv2107-meter,pp -x -b 64 before,6319525,154078,0.21,0.19
+compare,pv2107-meter,zstd 19,6319525,501207,1.12,953.54
+compare,pv2107-meter,xz 9e,6319525,437380,0.61,153.35
+compare,pv2107-meter,"openzl, trained",6319525,155822,146.16,458.96
+compare,pv9068-meter,pp -x before,14933441,1004571,0.21,0.22
+compare,pv9068-meter,pp -x -b 64 before,14933441,1014211,0.14,0.18
+compare,pv9068-meter,zstd 19,14933441,1813252,1.45,791.84
+compare,pv9068-meter,xz 9e,14933441,1693824,0.82,74.69
+compare,pv9068-meter,"openzl, trained",14933441,1067255,36.72,179.01
+compare,noaa-ohare,pp -x before,8300022,338170,0.14,0.18
+compare,noaa-ohare,pp -x -b 64 before,8300022,321630,0.19,0.20
+compare,noaa-ohare,zstd 19,8300022,584987,1.23,1023.46
+compare,noaa-ohare,xz 9e,8300022,542528,1.10,211.44
+compare,noaa-ohare,"openzl, trained",8300022,519471,26.31,114.31
+compare,pv2105-inverter,pp -x,18700465,1560229,0.23,0.29
+compare,pv2105-inverter,pp -x -b 64,18700465,1483506,0.26,0.23
+compare,pv2105-environment,pp -x,4119591,6983,7.31,8.16
+compare,pv2105-environment,pp -x -b 64,4119591,6983,7.25,10.86
+compare,pv2107-irradiance,pp -x,13990782,390422,0.93,0.91
+compare,pv2107-irradiance,pp -x -b 64,13990782,383213,0.61,0.68
+compare,pv2107-meter,pp -x,6319525,112682,0.85,0.93
+compare,pv2107-meter,pp -x -b 64,6319525,110405,1.00,1.02
+compare,pv9068-meter,pp -x,14933441,695328,0.26,0.35
+compare,pv9068-meter,pp -x -b 64,14933441,686734,0.36,0.40
+compare,noaa-ohare,pp -x,8300022,265895,0.40,0.39
+compare,noaa-ohare,pp -x -b 64,8300022,252625,0.31,0.31
+compare-large,pv9068-environment,pp -x,66012711,1316147,,
+compare-large,pv9068-combiner,pp -x,42514450,2836850,,
+compare-large,pv2107-electrical,pp -x,63287121,6306152,,
+compare-large,pv9068-environment,pp -x before,66012711,3077197,,
+compare-large,pv9068-environment,xz 9e,66012711,3071008,,
+compare-large,pv9068-combiner,pp -x before,42514450,3811597,,
+compare-large,pv2107-electrical,pp -x before,63287121,8683959,,
+compare-large,pv9068-environment,zstd 19,66012711,3643211,,
+compare-large,pv9068-combiner,xz 9e,42514450,6164428,,
+compare-large,pv9068-combiner,zstd 19,42514450,6756963,,
+compare-large,pv2107-electrical,xz 9e,63287121,12562008,,
+compare-large,pv2107-electrical,zstd 19,63287121,13240207,,
+held-out,eeg,xz 9e,4000000,167396,,
+held-out,eeg,zstd 19,4000000,176147,,
+held-out,eeg,pp -x before,4000000,113107,,
+held-out,eeg,pp -x,4000000,75685,,
+held-out,nab,xz 9e,732223,137996,,
+held-out,nab,zstd 19,732223,146507,,
+held-out,nab,pp -x before,732223,86470,,
+held-out,nab,pp -x,732223,82281,,
+held-out,accel,xz 9e,4000000,771744,,
+held-out,accel,zstd 19,4000000,818464,,
+held-out,accel,pp -x before,4000000,493562,,
+held-out,accel,pp -x,4000000,312486,,
+held-out,skab,xz 9e,814703,175640,,
+held-out,skab,zstd 19,814703,192706,,
+held-out,skab,pp -x before,814703,120487,,
+held-out,skab,pp -x,814703,97517,,
+held-out,wear-acc,xz 9e,4000000,328468,,
+held-out,wear-acc,zstd 19,4000000,364201,,
+held-out,wear-acc,pp -x before,4000000,134967,,
+held-out,wear-acc,pp -x,4000000,105801,,
+held-out,wear-temp,xz 9e,4000000,98564,,
+held-out,wear-temp,zstd 19,4000000,160834,,
+held-out,wear-temp,pp -x before,4000000,15107,,
+held-out,wear-temp,pp -x,4000000,8881,,
+held-out,sway,xz 9e,3592800,429228,,
+held-out,sway,zstd 19,3592800,550534,,
+held-out,sway,pp -x before,3592800,324617,,
+held-out,sway,pp -x,3592800,188511,,
+development,d1,pp -x before,4000000,687055,,
+development,d1,pp -x,4000000,573181,,
+development,d2,pp -x before,4000000,293740,,
+development,d2,pp -x,4000000,181574,,
+development,d3,pp -x before,4000000,99040,,
+development,d3,pp -x,4000000,70764,,
+development,d4,pp -x before,212886,31577,,
+development,d4,pp -x,212886,22455,,
+development,d5,pp -x before,4000000,139130,,
+development,d5,pp -x,4000000,109595,,
+development,d6,pp -x before,4000000,80823,,
+development,d6,pp -x,4000000,58620,,
+development,d7,pp -x before,383559,64524,,
+development,d7,pp -x,383559,50558,,

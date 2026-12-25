@@ -1,6 +1,6 @@
 # pied-piper
 
-Bộ nén **không mất dữ liệu** cho JPEG, MP3, zip/docx/PNG, video thô, chuỗi thời gian và byte tổng quát. Viết bằng C99 thuần, khoảng 10.600 dòng, không cần thư viện ngoài.
+Bộ nén **không mất dữ liệu** cho JPEG, MP3, zip/docx/PNG, bảng CSV, video thô, chuỗi thời gian và byte tổng quát. Viết bằng C99 thuần, khoảng 11.700 dòng, không cần thư viện ngoài.
 
 Mã nguồn công khai, **miễn phí cho mục đích phi thương mại**. Dùng trong kinh doanh cần [giấy phép thương mại](COMMERCIAL.md).
 
@@ -14,8 +14,8 @@ Bộ nén chuyên biệt khai thác được cấu trúc đó, nhưng thường 
 
 | Mục tiêu | Hiện trạng |
 |---|---|
-| Khôi phục đúng từng byte | 103 test đạt. 400 archive bị cố ý phá: không cái nào cho output sai |
-| File nhỏ hơn công cụ tốt nhất cho từng loại | Đạt trên tổng của 8 trong 9 nhóm đã đo; ở cảm biến thật còn thua OpenZL có huấn luyện |
+| Khôi phục đúng từng byte | 108 test đạt. 640 archive bị cố ý phá: không cái nào cho output sai |
+| File nhỏ hơn công cụ tốt nhất cho từng loại | Đạt trên tổng của 9 trong 10 nhóm đã đo; ở cảm biến thật còn thua OpenZL có huấn luyện |
 | Nhanh khi cần nhanh | Telemetry 792 MB/s một luồng, 6,4–7,3 GB/s ở 16 luồng (máy 18 nhân) |
 | RAM không tăng theo cỡ file | Codec `ts`: file 4 GB nén hết 36 MB, file 64 MB hết 33 MB |
 | Ai cũng kiểm lại được | 127 file có SHA-256; gcc và clang cho archive trùng hash |
@@ -32,17 +32,19 @@ Dung lượng tiết kiệm được, càng cao càng tốt:
 | Byte tổng quát, 6 file | 73,03% | **81,80%** | 80,98% (`zpaq -m5`) |
 | Video quay thật, 2 clip | 85,49% | **90,87%** | 89,64% (x264 veryslow, lossless) |
 | Telemetry **tổng hợp**, 8 file | 89,72% | **90,54%** | 86,51% (`xz -9e`) |
+| CSV cảm biến **thật**, 6 file | 86,60% | **95,43%** | 93,90% (OpenZL có huấn luyện) |
 | Cảm biến **thật**, 12 bảng, nén từng cột | 89,07% | **91,79%** | 90,93% (Pcodec mức 12) ¹ |
 
 ¹ OpenZL **có huấn luyện trước** còn nhỏ hơn `-x`: 92,45% so với 91,88%, tính trên 10 trong 12 bảng mà nó chạy xong.
 
-"Tốt nhất" là `-x`, hoặc codec riêng với MP3, JPEG và zip; ba loại này được nhận ra tự động. Số từng file ở báo cáo [JPEG và zip](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md) và báo cáo [các nhóm còn lại](plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md), và báo cáo [cảm biến thật](plans/reports/benchmark-261225-2000-pied-piper-real-sensor-data-report.md).
+"Tốt nhất" là `-x`, hoặc codec riêng với MP3, JPEG và zip; ba loại này được nhận ra tự động. Số từng file ở báo cáo [JPEG và zip](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md) và báo cáo [các nhóm còn lại](plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md), báo cáo [cảm biến thật](plans/reports/benchmark-261225-2000-pied-piper-real-sensor-data-report.md) và báo cáo [CSV](plans/reports/benchmark-261225-2100-pied-piper-csv-codec-report.md).
 
 ## Giới hạn
 
 - **Chế độ tốt nhất rất chậm.** 0,13–0,9 MB/s mỗi luồng (telemetry 1,6–6 MB/s), giải nén chậm gần như nén, khoảng 80–180 MB RAM cho một luồng ở các file đã đo. Riêng `jpg` và `zip` giữ cả file trong bộ nhớ, tới 64 MB mỗi khối, nên file lớn tốn hơn nhiều. Với zip, tốc độ tính theo dữ liệu **đã bung**: docx 38 KB bung ra 917 KB mất 5 giây. Hợp với lưu trữ lâu dài, không hợp với dữ liệu nóng.
 - **JPEG nhỏ hơn Lepton nhưng chậm hơn khoảng 38 lần:** 0,21 so với 8 MB/s, một luồng, cả hai chiều. Ảnh cỡ 70 KB mất khoảng 0,35 giây.
 - **Với dữ liệu cảm biến thật, `pp` thường thua Pcodec** cả về dung lượng (lớn hơn 15%) lẫn tốc độ (giải chậm hơn khoảng 9 lần). Chỉ `-x` nhỏ hơn, và nó giải chậm hơn Pcodec khoảng 1.500 lần. Nên nén mỗi cột một file: gộp cả bảng vào một file `.f64` làm archive lớn gấp 2,4 lần.
+- **Nếu dữ liệu đang là CSV và cần nhỏ nhất, cứ để nguyên CSV rồi dùng `-x`.** Trên 5 file đo được cả hai dạng, cách này nhỏ hơn mọi cách nén các con số đã thử. CSV không có `-x` thì `pp` vẫn thua `xz` và `zstd -19`.
 - **Không thắng ở mọi file.** dx-audio V2 hơn 2,5% ở một bài nhạc, `zpaq` hơn ở một file lớn, x264 hơn sát nút ở một clip. paq8px và cmix chưa được so và nhiều khả năng còn nhỏ hơn.
 - **MP4 không nhỏ đi.** pp chưa có codec cho H.264. JPEG và zip lớn hơn 8 MB mặc định đi đường nhanh, vì chế độ này mất hơn nửa phút cho mỗi MB zip; muốn nhỏ thì thêm `-k jpg` hoặc `-k zip`.
 - **Video thường thua ở vài loại cảnh.** Không có `-x` thì x264 lossless vẫn nhỏ hơn ở cảnh tĩnh và ảnh chụp chi tiết.
@@ -61,6 +63,7 @@ make
 ```bash
 ./pp c data.f64 out.pp     # nén, tự chọn codec
 ./pp c -x data.bin out.pp  # nhỏ nhất, chậm
+./pp c -x log.csv out.pp   # bảng CSV, mã hoá theo từng cột
 ./pp c song.mp3 out.pp     # MP3, khôi phục đúng từng byte
 ./pp c photo.jpg out.pp    # JPEG, cũng vậy
 ./pp c report.docx out.pp  # zip, docx, xlsx, jar, gzip, PNG
@@ -79,8 +82,8 @@ Y4M, MP3, JPEG, zip, gzip và PNG được nhận ra theo nội dung, `.f64` the
 
 | Lệnh | Việc |
 |---|---|
-| `make test` | 103 test khôi phục, có cả archive bị phá |
-| `make test-san` | chạy lại cả 103 test trên bản dừng ngay ở mọi truy cập sai hay phép tính không xác định |
+| `make test` | 108 test khôi phục, có cả archive bị phá |
+| `make test-san` | chạy lại cả 108 test trên bản dừng ngay ở mọi truy cập sai hay phép tính không xác định |
 | `make test-fuzz` | phá bộ giải dưới ASan và UBSan |
 | `make fuzz` | fuzz theo độ phủ bằng libFuzzer, cần clang |
 | `make test-heavy` | file 4 GB với trần RAM 500 MB |
@@ -102,6 +105,7 @@ Không block nào cần block bên cạnh. Nhờ vậy nén và giải chia đư
 | `vid` | video thô | đoán điểm ảnh từ lân cận, khung trước, hoặc bù chuyển động |
 | `mp3` | MP3 | tháo lớp Huffman, đoán hệ số bằng cách kéo dài tín hiệu âm thanh và tìm đoạn nhạc giống |
 | `jpg` | JPEG | tháo lớp Huffman, đoán hệ số từ khối lân cận, biên khối và các kênh khác |
+| `csv` | bảng CSV, chỉ với `-x` | giữ nguyên chữ, xếp theo cột, đoán ô kế tiếp từ hàng trên, cột liên quan và đồng hồ |
 | `zip` | zip, docx, jar, gzip, PNG | mở ra nén phần ruột, đoán lại các lựa chọn của bộ nén gốc và chỉ ghi chỗ sai |
 
 `-x` thay phần mã hoá của ba codec đầu bằng **trộn context**: khoảng 20 dự đoán cho mỗi bit, một mạng nhỏ học trọng số ngay trong lúc chạy. Tất cả dùng số nguyên, nên archive không đổi theo compiler hay máy đã thử.
