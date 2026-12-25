@@ -14,3 +14,4 @@ slow-*
 timeout-*
 oom-*
 fuzz-corpus/
+__pycache__/
