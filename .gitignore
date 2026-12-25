@@ -2,6 +2,7 @@
 pp
 bench/corpus/
 bench/results.json
+pp-san
 fuzz-decode
 fuzz-block
 fuzz-archive
@@ -13,3 +14,4 @@ slow-*
 timeout-*
 oom-*
 fuzz-corpus/
+__pycache__/

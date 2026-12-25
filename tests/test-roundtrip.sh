@@ -3,7 +3,7 @@
 # Run from the repo root (make test). Exits non-zero on first failure.
 set -e
 
-PP=./pp
+PP=${PP:-./pp}
 TD="$(mktemp -d)"
 trap 'rm -rf "$TD"' EXIT
 PASS=0

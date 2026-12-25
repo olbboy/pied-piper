@@ -14,6 +14,7 @@ if command -v ffmpeg >/dev/null && ffmpeg -loglevel quiet -encoders | grep -q li
     ffmpeg -loglevel error -y -f lavfi -i "sine=f=330:d=1" -ar 22050 -c:a libmp3lame -b:a 32k "$TD/fx/b.mp3" </dev/null
 fi
 python3 tests/fuzz/gen_seeds.py ./pp "$TD/fx" "$TD/seeds"
+cp tests/fuzz/found/*.pp "$TD/seeds/archive/"
 mkdir "$TD/seeds/pack"
 for f in "$TD/packed"/*; do { printf '\0'; cat "$f"; } > "$TD/seeds/pack/$(basename "$f")"; done
 case " $* " in *" pack "*) PP_SEED_DIR="$TD/seeds/pack" ./fuzz-pack "$TD/seeds/pack"/* >/dev/null 2>&1 || true ;; esac

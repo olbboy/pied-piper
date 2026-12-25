@@ -2,6 +2,7 @@
 """gen_seeds.py <pp> <fixtures> <out> — starting points for the three fuzzers,
 made from the small inputs of tests/gen_fixtures.py."""
 import os
+import random
 import struct
 import subprocess
 import sys
@@ -34,6 +35,11 @@ for name, size, plain, best in (("text.txt", 3000, 1, 4), ("records.bin", 3000, 
                                 ("full.f64", 1600, 0, 3)):
     cases.append((name, open(os.path.join(fx, name), "rb").read()[:size], plain, best))
 cases.append(("clip", small, 2, 5))
+# texture on the move, large enough for motion vectors in both directions
+tex = random.Random(8).randbytes(80 * 40)
+pan = b"".join(tex[y * 80 + abs(t - (y < 16)) * 7:][:w] for t in (0, 1)
+               for w, h in ((40, 40), (20, 20), (20, 20)) for y in range(h))
+cases.append(("pan", pan, 2, 5))
 for n in sorted(os.listdir(fx)):
     if n.endswith(".mp3"):
         cases.append((n, open(os.path.join(fx, n), "rb").read()[:2000], None, 6))
@@ -45,18 +51,19 @@ for name, data, plain, best in cases:
     for sel in (plain, best):
         if sel is None:
             continue
+        w, h = (40, 40) if name == "pan" else (W, H)
         if sel in (3, 4):
             data = data[:800]                   # slow under instrumentation
-        put("roundtrip", "%s-%d" % (name, sel), bytes([sel + 126 if sel in (2, 5) else sel, W - 1, H - 1]) + data)
+        put("roundtrip", "%s-%d" % (name, sel), bytes([sel + 126 if sel in (2, 5) else sel, w - 1, h - 1]) + data)
         open(tmp, "wb").write(data)
-        flags = {0: ["-k", "ts"], 1: ["-k", "lz"], 2: ["-g", "20x16"], 3: ["-x", "-k", "ts"],
-                 4: ["-x", "-k", "lz"], 5: ["-x", "-g", "20x16"], 6: ["-k", "mp3"]}[sel]
+        flags = {0: ["-k", "ts"], 1: ["-k", "lz"], 2: ["-g", "%dx%d" % (w, h)], 3: ["-x", "-k", "ts"],
+                 4: ["-x", "-k", "lz"], 5: ["-x", "-g", "%dx%d" % (w, h)], 6: ["-k", "mp3"]}[sel]
         subprocess.run([pp, "c", "-q", *flags, tmp, tmp + ".pp"], check=True)
         arc = open(tmp + ".pp", "rb").read()
         put("archive", "%s-%d" % (name, sel), arc)
         meta, = struct.unpack("<I", arc[32:36])
         size, = struct.unpack("<I", arc[36 + meta:40 + meta])
-        head = bytes([sel, len(data) & 255, len(data) >> 8, W - 1, H - 1, 1])
+        head = bytes([sel, len(data) & 255, len(data) >> 8, w - 1, h - 1, 1])
         put("block", "%s-%d" % (name, sel), head + arc[40 + meta:40 + meta + size])
 os.remove(tmp)
 os.remove(tmp + ".pp")

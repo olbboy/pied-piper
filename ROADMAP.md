@@ -22,7 +22,7 @@ Mỗi mục ghi điều đã đo được và mốc cần vượt, để biết 
 
 ## 4. An toàn với file lạ
 
-**Đã biết:** `make fuzz` chạy libFuzzer trên cả bốn đường vào, trong CI chạy 4 phút mỗi lần push. Hai lỗi có từ trước đã được tìm ra và sửa. File độc vẫn có thể bắt bộ giải chạy lâu.
+**Đã biết:** `make fuzz` chạy libFuzzer trên cả bốn đường vào, trong CI chạy 4 phút mỗi lần push. Bốn lỗi có từ trước đã được tìm ra và sửa. File độc vẫn có thể bắt bộ giải chạy lâu.
 
 **Mốc:** độ phủ đứng yên sau 24 giờ chạy liên tục, giới hạn được thời gian giải theo cỡ archive, và một người ngoài dự án kiểm lại.
 

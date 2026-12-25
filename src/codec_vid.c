@@ -489,7 +489,7 @@ void vid_motion_predict(uint8_t *out, const uint8_t *prev,
  * Residual bytes are coded raw: zigzagging them too was tried and came out
  * 0.1% worse, because each node of an adaptive tree learns its own split and
  * does not need the symbols pre-ordered by magnitude. */
-static inline uint8_t mv_sym(int v) { return (uint8_t)((v << 1) ^ (v >> 7)); }
+static inline uint8_t mv_sym(int v) { return (uint8_t)((v * 2) ^ (v >> 7)); }
 static inline int mv_unsym(uint8_t s) { return (int)(s >> 1) ^ -(int)(s & 1); }
 
 /* ---------------- residual coding over one plane ----------------

@@ -36,6 +36,12 @@ make test
 make test-fuzz
 ```
 
+Nếu đụng tới mã C, chạy cả bộ test trên bản có sanitizer:
+
+```bash
+make test-san
+```
+
 Nếu đụng tới bộ giải, chạy thêm fuzz (cần clang có libFuzzer):
 
 ```bash

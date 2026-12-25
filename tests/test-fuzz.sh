@@ -13,6 +13,7 @@ run() { ./fuzz-decode "$ROUNDS" "$@" & pids="$pids $!"; }
 run lz "$TD/t" ts "$TD/r"
 run ts "$TD/g" ts "$TD/h"
 run 70x45 "$TD/v"
+python3 tests/gen_video.py loud > "$TD/loud"; run 48x32 "$TD/loud"
 mkdir "$TD/small"; python3 tests/gen_packed.py "$TD/small" small; P="$TD/small"
 run zip "$P/j-420.jpg" zip "$P/j-prog-restart.jpg" zip "$P/z-picture.png"
 run zip "$P/z-document.docx" zip "$P/z-window.zz"

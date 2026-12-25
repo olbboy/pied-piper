@@ -33,6 +33,26 @@ done
 rt "max vid, y4m"           "$TD/clip.y4m"       -x -k vid
 rt "max vid, headerless"    "$TD/clip-70x45.yuv" -x -g 70x45
 rt "max vid, luma as mono"  "$TD/clip-70x45.yuv" -x -g 70x1:mono
+
+# --- clips that once took the video codecs out of bounds. The hashes are those of
+# the archives made before that was fixed, which have to stay readable ---
+vidhash() { # vidhash <clip> <geometry> <pp c options> <sha256 of the archive>
+    python3 tests/gen_video.py "$1" > "$TD/v-$1"
+    rt "clip $1${3:+, $3}" "$TD/v-$1" -t 1 -g "$2" $3
+    [ "$(sha256sum < "$TD/c.pp" | cut -c1-64)" = "$4" ] || fail "clip $1 $3: the archive has changed"
+}
+vidhash loud 48x32 "-x" e1b7179aa87b7247aa6d4d2762e312e97bf0ee7d4af696859337f29d0192e227
+vidhash loud 48x32 ""   35ffd3d6d7e22c872144d65c848fe624bdc810e82e53a30dc33df95ab20da5f6
+vidhash pan  64x48 "-x" 4720e77475e371e3c5c0192896c3c6f98672ee07910ea42dd44ffea5fd4c40c9
+vidhash pan  64x48 ""   014b18e9575d36c9f20b0c2b5997d54443d363c803b9754e6682907a6fd14d61
+
+# --- archives the fuzzers broke a decoder with (make test-san sees more here) ---
+for F in tests/fuzz/found/*.pp; do
+    rc=0; $PP d -q "$F" "$TD/d.out" 2>/dev/null || rc=$?
+    [ "$rc" = 1 ] || fail "$(basename "$F"): exit $rc instead of a refusal"
+done
+ok "archives once found by fuzzing are refused"
+
 rt "mp3 codec on text"      "$TD/text.txt"       -k mp3
 rt "mp3 codec on random"    "$TD/random.bin"     -k mp3
 

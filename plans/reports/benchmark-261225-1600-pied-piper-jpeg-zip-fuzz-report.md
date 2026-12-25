@@ -8,7 +8,7 @@ Ngày: 2026-12-25. Làm ba mục đầu trong [ROADMAP](../../ROADMAP.md) khi đ
 |---|---|---|
 | JPEG | nhỏ hơn Lepton trên cùng 54 ảnh; ảnh hỏng vẫn khôi phục đúng | **đạt**: giảm 22,19%, Lepton 18,30%; thắng cả 54 ảnh |
 | Zip, docx, PNG | có lãi trên archive docx 7,5 MB từng thất bại | có lãi rõ trên 8 file đo được (giảm 56,83%), nhưng **file 7,5 MB đó chưa đo lại** vì không có trong tay |
-| Fuzz theo độ phủ | chạy tới khi độ phủ ngừng tăng, đưa vào CI | có `make fuzz` và CI; **tìm ra và sửa hai lỗi có từ trước**; độ phủ của bộ mới vẫn còn nhích lên |
+| Fuzz theo độ phủ | chạy tới khi độ phủ ngừng tăng, đưa vào CI | có `make fuzz` và CI; **tìm ra và sửa bốn lỗi có từ trước**; độ phủ của bộ mới vẫn còn nhích lên |
 
 Cái giá vẫn là tốc độ, và với zip thì tính theo dữ liệu **đã bung**: một docx 38 KB bung ra 917 KB mất 5 giây cho mỗi chiều.
 
@@ -80,10 +80,14 @@ Bên giải đã có nội dung, nên chỉ cần biết bộ nén gốc đã **
 
 `make fuzz` dựng bốn bộ libFuzzer với ASan và UBSan: bộ giải từng block, bộ đọc archive, khứ hồi mọi codec, và lớp đóng gói JPEG/zip.
 
-### Hai lỗi có từ trước
+### Bốn lỗi có từ trước
 
 1. **Video khung lớn nén được nhưng không giải được.** Bộ ghi tạo block hơn 64 MB cho video cỡ 4K, còn bộ đọc từ chối mọi block trên 64 MB. Lệnh nén báo thành công, lúc giải mới hiện `corrupt header`. **Archive cũ không mất**: bản mới giải được. Khung rộng hoặc cao hơn 65.535 điểm ảnh, vốn không ghi nổi vào định dạng, giờ bị từ chối ngay lúc nén.
 2. **Mô hình video của `-x` đọc quá cuối mảng trọng số.** Xảy ra cả với video thật. Vùng đọc nhầm vẫn nằm trong cùng cấu trúc nên hai chiều tính giống nhau, không sai dữ liệu, nhưng là hành vi không xác định trong C. Đã sửa mà archive không đổi byte nào.
+3. **Bộ giải video của `-x` cộng tràn số nguyên với archive hỏng.** Đợt fuzz dài tìm ra. Archive vẫn bị từ chối đúng, nhưng phép cộng tràn là hành vi không xác định. Phép tính giờ chạy trên 64 bit.
+4. **Bộ nén `vid` dịch trái số âm** khi vector chuyển động đổi dấu. Kết quả đúng trên mọi compiler đã thử, nhưng C không bảo đảm. Fuzz bỏ sót lỗi này vì mồi của nó không có cảnh chuyển động; mồi đã được bổ sung.
+
+Mỗi lỗi có test hồi quy, và mỗi test đã được xác nhận là **thất bại trên bản chưa sửa**: clip 4K 3840×2160 (9 khung, 112 MB) phải giải khớp, hai clip nhỏ kích lỗi 2 và 4 phải cho đúng hash archive của bản cũ, và archive fuzz tìm ra được giữ trong `tests/fuzz/found/`. `make test-san` chạy lại toàn bộ test trên bản có ASan và UBSan, cũng nằm trong CI.
 
 Trong mã mới, fuzz và bộ thử tự sinh bắt được ba lỗi trước khi phát hành: dịch trái số âm, cộng vào con trỏ rỗng, và JPEG hỏng có đoạn toàn số 0 bị coi là dựng lại đúng.
 
@@ -96,6 +100,17 @@ Trong mã mới, fuzz và bộ thử tự sinh bắt được ba lỗi trước 
 | Lớp đóng gói JPEG/zip, định dạng cuối | 54.719 | 0 |
 | Block v3 bị phá ngẫu nhiên (`make test-fuzz`) | 480 | 0 |
 
+Đợt dài sau đó, hai vòng nối tiếp trên cùng kho mồi, khoảng 45 phút cho mỗi bộ:
+
+| Bộ | Vòng 1 | Vòng 2, sau khi sửa |
+|---|---:|---:|
+| Bộ giải block | 12.299 | 12.485 |
+| Bộ đọc archive | 16.881, dừng ở lỗi số 3 | 27.143 |
+| Khứ hồi | 3.154 | 4.784 |
+| Lớp đóng gói JPEG/zip | 15.784 | 13.364 |
+
+Vòng 2 không tìm thêm lỗi nào.
+
 Bộ mô hình chậm nên số lượt thấp so với fuzz thông thường. Độ phủ gần như đứng yên chứ chưa đứng hẳn.
 
 **Còn lại:** file độc không làm hỏng bộ nhớ theo mọi phép thử ở đây, nhưng vẫn bắt được máy chạy lâu và tốn RAM, vì mô hình chậm. Chưa có ai bên ngoài kiểm độc lập.
@@ -104,7 +119,7 @@ Bộ mô hình chậm nên số lượt thấp so với fuzz thông thường. �
 
 - Archive v2 và v3 cũ: nén lại 47 file đã công bố, so hash từng archive: 94/94 trùng.
 - gcc -O2 và clang -O3 cho archive trùng hash trên 80 file mới (160 archive). Thêm 70 file nhỏ trùng cả ở gcc -O0.
-- `make test`: 94 phép thử (27 + 58 + 9). Phần mới gồm 51 file JPEG/zip/PNG tự sinh, lành và hỏng, qua bốn cách nén, và 240 archive bị phá.
+- `make test`: 100 phép thử (27 + 63 + 10). Phần mới gồm 51 file JPEG/zip/PNG tự sinh, lành và hỏng, qua bốn cách nén, và 240 archive bị phá.
 - Bộ sinh JPEG viết riêng, chỉ dùng Python chuẩn, làm được những thứ libjpeg không bao giờ làm: cắt chuỗi khối rỗng ở chỗ lạ, bit đệm 0, lấy mẫu 3×1.
 
 ## 5. Chưa làm được
