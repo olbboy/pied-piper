@@ -7,7 +7,7 @@
  * because deflate already entropy-coded it, but unwrapping the deflate streams
  * exposes the real data, which compresses. On a 7.5 MB docx archive that path
  * is worth 1.72x. To stay lossless the original deflate bytes must come back
- * exactly, and there are only two ways to manage that.
+ * exactly. Two ways to manage that were measured here.
  *
  *   Reproduce the encoder. Store "zlib level 6" and re-run it. Measured across
  *   240 streams in three real archives, every zlib level and strategy
@@ -19,10 +19,15 @@
  *   But deflate's per-block Huffman tables are already fitted to each block,
  *   so a context-modelled range coder over the same tokens is worth 1.010x.
  *
- * Storing tokens therefore costs about what it saves, and the 1.72x needs BOTH
- * the tokens (7.4 MB) and the recompressed content (4.3 MB), which is more than
- * the 7.4 MB archive it started from. The path is closed unless the encoder can
- * be reproduced, and on real files it cannot.
+ * Storing whole tokens therefore costs about what it saves, and the 1.72x would
+ * need BOTH the tokens (7.4 MB) and the recompressed content (4.3 MB), which is
+ * more than the 7.4 MB archive it started from.
+ *
+ * That closes these two routes, not the problem. A third one works: predict the
+ * encoder and store only where it mispredicts. Measured with preflate-rs, the
+ * corrections cost 2-12% of the deflate size, even for encoders zlib never
+ * reproduced, and the net gain was 1.17x or better. Not implemented here; see
+ * "Dữ liệu đã nén sẵn" in docs/pied-piper-compressor.md.
  *
  * Of the 1.72x, a 1.18x share is simply a 64 MB window against pp's 1 MB block,
  * which is the block-independence trade-off, not a deflate question.

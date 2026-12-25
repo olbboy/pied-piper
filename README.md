@@ -40,13 +40,13 @@ Video raw (codec `vid`), 640×480 yuv420p:
 
 Hơn FFV1 gấp đôi trên cảnh tĩnh và 20% trên ảnh chụp, chạy nhanh hơn ở mọi lớp. **x264 -qp 0 vẫn dẫn** trên hai lớp còn lại, và cho lưu trữ footage photographic thì FFV1 hoặc x264 vẫn là công cụ đúng.
 
-Trên dữ liệu đã nén sẵn (mp4, zip, jpeg), pp cho ~1.00x. Đó là câu trả lời **đúng**, không phải thất bại: dữ liệu đã qua entropy coding rồi.
+Trên dữ liệu đã nén sẵn (mp4, zip, jpeg, mp3), pp cho ~1.00x, như mọi bộ nén tổng quát. Đó là **giới hạn của cách tiếp cận tổng quát, không phải của dữ liệu**: bộ nén hiểu định dạng vẫn lấy thêm được. Đo trên cùng file, JPEG giảm 18,3% với Lepton so với 2,9% của pp, MP3 giảm 15,2% với dx-audio V2 so với 0,7%. pp không có codec nào loại đó. Số đo ở [báo cáo kiểm định dx-audio](plans/reports/benchmark-261225-0906-pied-piper-dx-audio-independent-audit-report.md).
 
 ## Vì sao repo này có nhiều kết quả âm
 
-`docs/pied-piper-compressor.md` là tài liệu đầy đủ, và nó ghi cả những thứ **không** hiệu quả kèm số đo: bộ lọc 6-tap thua bilinear, zigzag residual tệ hơn 0,1%, thêm context làm loãng thống kê, đường transcode deflate bị chặn hẳn, và bảng giá range coder thua ước lượng entropy ở quyết định chế độ video.
+`docs/pied-piper-compressor.md` là tài liệu đầy đủ, và nó ghi cả những thứ **không** hiệu quả kèm số đo: bộ lọc 6-tap thua bilinear, zigzag residual tệ hơn 0,1%, thêm context làm loãng thống kê, transcode token deflate chỉ đáng 1,010x, và bảng giá range coder thua ước lượng entropy ở quyết định chế độ video.
 
-Ý đồ là để lần thử tiếp theo bắt đầu từ phép đo chứ không từ đầu. `plans/reports/` giữ 14 báo cáo đo theo ngày; đường dẫn trong đó ghi `tools/pied-piper/` vì dự án khi ấy còn nằm trong một repo khác.
+Ý đồ là để lần thử tiếp theo bắt đầu từ phép đo chứ không từ đầu. `plans/reports/` giữ 15 báo cáo đo theo ngày; đường dẫn trong các báo cáo tháng 8 ghi `tools/pied-piper/` vì dự án khi ấy còn nằm trong một repo khác.
 
 ## Corpus
 

@@ -115,6 +115,6 @@ Mỗi bên mạnh đúng chỗ bên kia yếu.
 
 ## Câu hỏi chưa giải quyết
 
-1. Có sửa các câu ở `README.md:43`, docs dòng 119–129 và `verify-roundtrip.c:10` không? Tôi chưa đụng vào.
+1. ~~Có sửa các câu ở `README.md:43`, docs dòng 119–129 và `verify-roundtrip.c:10` không?~~ Đã sửa, cùng chú thích ở `deflate.h`. Số dòng trong báo cáo này trỏ tới bản trước khi sửa (`bc65843`). Các báo cáo tháng 8 giữ nguyên làm bản ghi lịch sử.
 2. Có mở lại hướng deflate bằng cách dự đoán + sửa sai không? Nên thử trước trên archive docx 7,5 MB cũ.
 3. Có báo lỗi `leftExtra` cho tác giả dx-audio không? Chưa gửi gì.

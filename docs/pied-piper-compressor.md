@@ -116,19 +116,40 @@ Giá phải trả là tốc độ: 4,5 MB/s mỗi block thay vì 54 MB/s của g
 | zip 135 MB (jpg) | 1.000x | 1.000x | 1.000x | 1.000x |
 | mp4 678 MB (H.264) | 1.001x | 1.001x | 1.001x | 1.001x |
 
-Mọi công cụ đều đứng ở ~1.0x, chênh nhau dưới 0,05%. Đây là kết quả đúng chứ không phải thất bại: dữ liệu đã là đầu ra của một entropy coder.
+Mọi công cụ **tổng quát** đều đứng ở 1.0x–1.1x. Đó là kết quả đúng cho loại công cụ này: chúng chỉ thấy byte, mà byte đã là đầu ra của một entropy coder.
 
-**Nén thật một file zip đòi hỏi mở bung luồng deflate bên trong, và con đường đó đã được đo tới cùng rồi đóng lại.** Ghi ở đây để không ai thử lại; mã đo nằm trong `bench/deflate-transcode/`.
+Nhưng đó không phải giới hạn của dữ liệu. Bộ nén hiểu định dạng giải ngược lớp entropy coding rồi mã hoá lại bằng mô hình tốt hơn, vẫn khôi phục khớp từng byte:
 
-Đo trên một archive docx 7,5 MB: mở bung hoàn toàn cho 20,4 MB XML, nén lại bằng `xz -9` ra 4,3 MB, tức **1,72x** so với 1,018x khi nén thẳng. Cơ hội là thật. Nhưng muốn lossless thì phải tái tạo đúng từng bit luồng deflate gốc, và chỉ có hai cách.
+| Dữ liệu | `pp -k lz` | Bộ nén hiểu định dạng |
+|---|---:|---:|
+| JPEG, 54 ảnh | giảm 2,87% | giảm **18,30%** (Lepton) |
+| MP3, 15 file | giảm 0,68% | giảm **15,21%** (dx-audio V2) |
+
+H.264 chưa được đo theo cách này.
+
+**Nén thật một file zip đòi hỏi mở bung luồng deflate bên trong.** Hai cách đã thử đều không đủ; cách thứ ba có lãi nhưng chưa đưa vào `pp`. Mã đo của cách transcode nằm trong `bench/deflate-transcode/`.
+
+Đo trên một archive docx 7,5 MB: mở bung hoàn toàn cho 20,4 MB XML, nén lại bằng `xz -9` ra 4,3 MB, tức **1,72x** so với 1,018x khi nén thẳng. Cơ hội là thật. Nhưng muốn lossless thì phải tái tạo đúng từng bit luồng deflate gốc.
 
 **Tái tạo bộ encode.** Lưu "zlib level 6" rồi chạy lại. Đo trên 240 luồng thuộc ba archive thật, thử mọi level và mọi strategy của zlib: **tái tạo được 2**. File thật do những bộ deflate khác zlib sinh ra.
 
 **Transcode bitstream.** Giữ nguyên parse của deflate, chỉ thay tầng entropy. Đúng theo cấu tạo, và bộ parse đã viết xong xử lý được archive thật: **243 trên 243 luồng tái tạo khớp từng byte**. Nhưng bảng Huffman của deflate vốn đã khớp riêng cho từng block, nên mã hóa lại cùng bộ token bằng range coder có context chỉ đáng **1,010x**.
 
-Nên lưu token tốn đúng bằng phần tiết kiệm được, và muốn lấy 1,72x thì phải lưu **cả** token (7,4 MB) **lẫn** nội dung nén lại (4,3 MB), tức nhiều hơn chính archive 7,4 MB ban đầu. Con đường bị chặn trừ khi tái tạo được bộ encode, mà trên file thật thì không.
+Nếu lưu nguyên token thì phải giữ **cả** token (7,4 MB) **lẫn** nội dung nén lại (4,3 MB), tức nhiều hơn chính archive 7,4 MB ban đầu. Bản trước của tài liệu này kết luận từ đó rằng con đường bị chặn. Kết luận ấy **sai**, vì không cần lưu nguyên token.
 
-Trong 1,72x đó, phần 1,18x chỉ đơn giản là cửa sổ 64 MB so với block 1 MB của pp. Đó là cái giá của tính độc lập block, không phải chuyện deflate.
+**Dự đoán rồi lưu phần sai.** Đoán bộ encode gần đúng nhất, chạy lại, và chỉ lưu những chỗ nó khác luồng gốc. Bộ encode không cần khớp hoàn toàn. Đo bằng `preflate-rs` 0.7.6, khôi phục khớp từng byte:
+
+| Nguồn deflate | zlib tái tạo đúng | Phần sửa sai / deflate | Lãi ròng, nội dung nén bằng `xz -9e` | Bằng `pp -k lz` |
+|---|---:|---:|---:|---:|
+| 7-Zip -mx9 | 0/27 | 12,4% | 1,172x | 1,150x |
+| Zopfli | 0/27 | 11,9% | 1,175x | 1,154x |
+| libdeflate -6 | 0/27 | 4,2% | 1,337x | 1,310x |
+| pptx mẫu của python-pptx | 0/34 | 6,3% | 2,891x | 2,828x |
+| kotlin-stdlib.jar (400 luồng đầu, 1 luồng lỗi bị loại) | 40/40 | 3,4% | 2,075x | 1,667x |
+
+Lãi ròng đã trừ phần sửa sai, chưa tính khung zip, và nội dung được nén gộp nên hưởng cả trùng lặp giữa các file. Archive docx 7,5 MB ở trên **chưa** được thử bằng cách này. Bảng đầy đủ ở [báo cáo kiểm định dx-audio](../plans/reports/benchmark-261225-0906-pied-piper-dx-audio-independent-audit-report.md).
+
+Trong 1,72x của archive docx, phần 1,18x chỉ đơn giản là cửa sổ 64 MB so với block 1 MB của pp. Đó là cái giá của tính độc lập block, không phải chuyện deflate.
 
 ## Video: codec `vid`
 
