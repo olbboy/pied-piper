@@ -5,12 +5,13 @@
  * FILE level. Reproducing a zip means reproducing its deflate bytes exactly,
  * and those depend on which encoder made them. Measured across 240 streams in
  * three real archives, stock zlib at every level and strategy reproduced 2.
- * So the encoder cannot be guessed; the stream has to be transcoded.
+ * So guessing the encoder is not enough by itself: either store where the guess
+ * is wrong (not done here, see verify-roundtrip.c) or transcode the stream.
  *
  * Transcoding keeps deflate's parse (its literal/match decisions) and replaces
- * only the entropy layer, which is where the gain is: deflate spends static
- * per-block Huffman codes on tokens that an adaptive context-modelled range
- * coder codes far more cheaply.
+ * only the entropy layer. The hope was that an adaptive context-modelled range
+ * coder would beat deflate's per-block Huffman codes by a wide margin; measured,
+ * it is worth 1.010x.
  *
  * Two details that make exactness possible:
  *   The dynamic-block header is captured as raw bits and replayed verbatim,
