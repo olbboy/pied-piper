@@ -15,7 +15,7 @@ Bộ nén chuyên biệt khai thác được cấu trúc đó, nhưng thường 
 | Mục tiêu | Hiện trạng |
 |---|---|
 | Khôi phục đúng từng byte | 103 test đạt. 400 archive bị cố ý phá: không cái nào cho output sai |
-| File nhỏ hơn công cụ tốt nhất cho từng loại | Đạt trên tổng của cả 9 nhóm đã đo, chưa đạt trên mọi file |
+| File nhỏ hơn công cụ tốt nhất cho từng loại | Đạt trên tổng của 8 trong 9 nhóm đã đo; ở cảm biến thật còn thua OpenZL có huấn luyện |
 | Nhanh khi cần nhanh | Telemetry 792 MB/s một luồng, 6,4–7,3 GB/s ở 16 luồng (máy 18 nhân) |
 | RAM không tăng theo cỡ file | Codec `ts`: file 4 GB nén hết 36 MB, file 64 MB hết 33 MB |
 | Ai cũng kiểm lại được | 127 file có SHA-256; gcc và clang cho archive trùng hash |
@@ -32,7 +32,9 @@ Dung lượng tiết kiệm được, càng cao càng tốt:
 | Byte tổng quát, 6 file | 73,03% | **81,80%** | 80,98% (`zpaq -m5`) |
 | Video quay thật, 2 clip | 85,49% | **90,87%** | 89,64% (x264 veryslow, lossless) |
 | Telemetry **tổng hợp**, 8 file | 89,72% | **90,54%** | 86,51% (`xz -9e`) |
-| Cảm biến **thật**, 12 bảng, nén từng cột | 89,07% | **91,79%** | 90,93% (Pcodec mức 12) |
+| Cảm biến **thật**, 12 bảng, nén từng cột | 89,07% | **91,79%** | 90,93% (Pcodec mức 12) ¹ |
+
+¹ OpenZL **có huấn luyện trước** còn nhỏ hơn `-x`: 92,45% so với 91,88%, tính trên 10 trong 12 bảng mà nó chạy xong.
 
 "Tốt nhất" là `-x`, hoặc codec riêng với MP3, JPEG và zip; ba loại này được nhận ra tự động. Số từng file ở báo cáo [JPEG và zip](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md) và báo cáo [các nhóm còn lại](plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md), và báo cáo [cảm biến thật](plans/reports/benchmark-261225-2000-pied-piper-real-sensor-data-report.md).
 

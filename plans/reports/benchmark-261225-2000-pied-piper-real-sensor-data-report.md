@@ -6,7 +6,7 @@ Ngày: 2026-12-25. Trước đây `ts` chỉ được đo trên dữ liệu tổ
 
 | Câu hỏi | Trả lời |
 |---|---|
-| `pp -x` có nhỏ nhất không? | **Có, trên tổng**: nhỏ hơn Pcodec mức 12 khoảng 9%, thắng 8 bảng, ngang 1, thua 3. Giải nén chậm hơn khoảng 1.500 lần |
+| `pp -x` có nhỏ nhất không? | **Chỉ khi không tính OpenZL có huấn luyện.** Nó nhỏ hơn Pcodec mức 12 khoảng 9% (thắng 8 bảng, ngang 1, thua 3), nhưng lớn hơn OpenZL có huấn luyện 8% trên 10 bảng công cụ này chạy xong. Giải nén chậm hơn cả hai khoảng 1.000 lần trở lên |
 | `pp` thường có cạnh tranh được không? | **Thua Pcodec mức 8**: lớn hơn 15%, thắng 4 bảng, thua 8, nén chậm hơn 3 lần, giải chậm hơn 9,5 lần |
 | Đưa cả bảng vào một file `.f64` thì sao? | **Thua nặng**: lớn gấp 2,4 lần so với nén từng cột |
 | Có lỗi nào lộ ra không? | **Có, một lỗi mất dữ liệu**, đã sửa: cột thập phân chứa −0,0 nén được nhưng không giải được |
@@ -34,7 +34,24 @@ Mỗi cột là số 64-bit. "Từng cột" nghĩa là mỗi cột nén riêng; 
 | **`pp`, cả bảng** | 106.419.230 | 3,74 | 53 | 120 |
 | ALP | 123.039.629 | 3,24 | **1.686** | **4.491** |
 
-**OpenZL có huấn luyện: đang đo tiếp.** Hai bảng đã xong cho thấy huấn luyện giúp nhiều: pv2105-inverter còn 1.727.164 byte, **nhỏ nhất trong mọi công cụ ở bảng này**, và pv2105-environment còn 8.325 byte. Thứ hạng của OpenZL ở bảng trên vì thế có thể tăng. Bộ nén đã huấn luyện không được tính vào dung lượng.
+### OpenZL có huấn luyện
+
+OpenZL có thể **huấn luyện** một cách nén riêng cho từng bảng trước khi nén. Trong giới hạn 600 giây mỗi bảng, nó xong 10 trên 12 bảng; pv2107-electrical và nso-loads-20hz bị dừng. Trên đúng 10 bảng đó, 251 MB:
+
+| Công cụ | Byte | Tỉ lệ |
+|---|---:|---:|
+| **OpenZL có huấn luyện** | **18.982.961** | **13,24** |
+| `pp -x`, từng cột | 20.424.602 | 12,31 |
+| Pcodec mức 12 | 21.312.550 | 11,80 |
+| `xz -9e` | 22.434.420 | 11,21 |
+| Pcodec mức 8 | 22.576.334 | 11,14 |
+| OpenZL, chưa huấn luyện | 23.677.606 | 10,62 |
+| `pp`, từng cột | 28.345.970 | 8,87 |
+
+Nó nhỏ hơn `pp -x` 7%, và so từng bảng thì `pp -x` **thắng 3, ngang 1, thua 6**. Nó giải nén 849 MB/s, còn `pp -x` khoảng 1 MB/s. Hai điều cần biết khi đọc số này:
+
+- Nó được huấn luyện trên chính bảng đem nén, mất 92–538 giây mỗi bảng.
+- Bộ nén đã huấn luyện không được tính vào dung lượng.
 
 ### Thắng, ngang, thua
 
@@ -46,6 +63,7 @@ Theo từng bảng, "ngang" là lệch không quá 2%.
 | Pcodec mức 12 | 4 / 0 / 8 | 8 / 1 / 3 |
 | ALP | 12 / 0 / 0 | 12 / 0 / 0 |
 | OpenZL, chưa huấn luyện | 7 / 0 / 5 | 10 / 0 / 2 |
+| OpenZL có huấn luyện, 10 bảng | 1 / 1 / 8 | 3 / 1 / 6 |
 | Parquet + zstd 3 | 9 / 1 / 2 | 12 / 0 / 0 |
 | Parquet + zstd 19 | 9 / 0 / 3 | 12 / 0 / 0 |
 | `zstd -19` | 7 / 1 / 4 | 11 / 1 / 0 |
@@ -91,6 +109,7 @@ Sáu file, 66 MB, nén nguyên văn bản:
 |---|---:|---:|---:|---:|
 | **`pp -x -b 64`** | **3.744.791** | **17,72** | 0,17 | 0,19 |
 | `pp -x` | 3.870.414 | 17,15 | 0,19 | 0,20 |
+| OpenZL, profile CSV, có huấn luyện | 4.045.231 | 16,41 | 42 | 213 |
 | `xz -9e` | 7.072.144 | 9,38 | 0,65 | 98 |
 | OpenZL, profile CSV, chưa huấn luyện | 7.626.598 | 8,70 | 53 | 288 |
 | `zstd -19` | 7.844.740 | 8,46 | 1,0 | 608 |
