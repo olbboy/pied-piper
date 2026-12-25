@@ -18,8 +18,8 @@
 #define ZERO_Q4 5
 
 /* ---------------- model state ----------------
- * The numbers below were tuned on eight files that are kept out of every
- * published figure; see plans/reports. */
+ * The numbers below were tuned on eight files, marked tuned_on in
+ * bench/max-corpus.json so that results can be read without them. */
 #define NCOEF     29           /* contexts per magnitude decision */
 #define COEF_BITS 19           /* slots per context, log2, at most */
 #define NIN       (NCOEF + 2)  /* plus a bias and the match model */
@@ -1202,10 +1202,16 @@ int mp3c_probe(const uint8_t *in, size_t n) {
     if (n > 10 && !memcmp(in, "ID3", 3))
         i = 10 + ((size_t)(in[6] & 127) << 21 | (size_t)(in[7] & 127) << 14 |
                   (size_t)(in[8] & 127) << 7 | (size_t)(in[9] & 127));
-    int run = 0;
-    mp3_hdr_t h;
-    while (i + 4 <= n && !mp3_parse_header(in + i, &h)) { run++; i += (size_t)h.frame_len; }
-    return run;
+    /* a recording cut from a longer one starts inside a frame, and no frame is
+     * longer than this */
+    int best = 0;
+    for (size_t skip = 0; skip < 2048 && best < 8; skip++) {
+        int run = 0;
+        mp3_hdr_t h;
+        for (size_t at = i + skip; at + 4 <= n && !mp3_parse_header(in + at, &h); at += (size_t)h.frame_len) run++;
+        if (run > best) best = run;
+    }
+    return best;
 }
 
 size_t mp3c_encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap_) {

@@ -73,6 +73,7 @@ EOF
     $PP c "$TD/a-cbr128.mp3" "$TD/c.pp" 2>&1 | grep -q 'codec=mp3.*verified' || fail "MP3 not recognised"
     cp "$TD/a-cbr128.mp3" "$TD/noext"
     $PP c "$TD/noext" "$TD/c.pp" 2>&1 | grep -q 'codec=mp3' || fail "MP3 without a name not recognised"
+    $PP c "$TD/b-headcut.mp3" "$TD/c.pp" 2>&1 | grep -q 'codec=mp3' || fail "MP3 cut at the front not recognised"
     ok "MP3 recognised by content"
 fi
 

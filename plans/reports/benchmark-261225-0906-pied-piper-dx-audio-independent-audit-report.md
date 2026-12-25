@@ -131,7 +131,7 @@ Lập luận cũ hỏng ở câu "phải lưu **cả** token lẫn nội dung": 
 | Dữ liệu benchmark tải lại và kiểm hash được | Một phần (telemetry tổng hợp; footage thật không kèm) | **Có, đủ 10 file** |
 | Số liệu trùng khi người khác chạy lại | Chưa ai thử | **30/30** |
 
-Mỗi bên mạnh đúng chỗ bên kia yếu.
+Mỗi bên mạnh đúng chỗ bên kia yếu. Phía pied-piper đã được vá, xem [báo cáo tiếp theo](benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md).
 
 ## Câu hỏi chưa giải quyết
 

@@ -9,8 +9,8 @@ Mã được viết mới hoàn toàn. dx-audio và packMP3 dùng LGPL còn repo
 | Lệnh | Tốc độ mỗi luồng | Dùng khi |
 |---|---|---|
 | `pp c` | như trước | dữ liệu nóng, đường truyền nhanh |
-| `pp c -x` | khoảng 0,2–1 MB/s, **giải nén chậm y như nén** | lưu trữ lâu dài, đọc lại hiếm |
-| `pp c file.mp3` | khoảng 0,2 MB/s cả hai chiều | file MP3, được nhận ra theo nội dung |
+| `pp c -x` | khoảng 0,2–0,9 MB/s (telemetry 1,6–6), **giải nén chậm gần như nén** | lưu trữ lâu dài, đọc lại hiếm |
+| `pp c file.mp3` | khoảng 0,14 MB/s cả hai chiều | file MP3, được nhận ra theo nội dung |
 
 Không có `-x` thì codec `ts`, `lz` và `vid` vẫn ghi container v2, giống bản trước từng byte.
 
@@ -46,6 +46,8 @@ MP3 là hệ số tần số đã lượng tử, ghi bằng bảng Huffman cố 
 4. chạy xuôi filterbank, được một ước lượng **có dấu** cho từng hệ số.
 
 Với âm thanh có cao độ, ước lượng này đoán đúng dấu nhiều hơn hẳn 50%. Với tiếng ồn thì nó không giúp gì, và bộ trộn học được điều đó.
+
+**Phần thứ hai là tìm đoạn nghe giống.** Nhạc lặp lại, nhưng bit thì không: cùng một nhịp trống rơi vào vị trí khác trong granule là ra hệ số khác. Codec giữ phác thảo phổ (32 dải) của tối đa 16.384 granule mỗi kênh, tìm quãng cũ giống hiện tại nhất, rồi lấy phần tiếp theo của quãng đó làm tham chiếu. Việc tìm chạy hai lần: tầm ngắn cho vòng lặp ngắn, tầm dài cho cả câu nhạc.
 
 File hỏng, bị cắt, nối nhau hay lẫn rác vẫn khôi phục đúng từng byte: khung nào không dựng lại được chính xác thì đi qua đường mã hoá byte thường.
 
