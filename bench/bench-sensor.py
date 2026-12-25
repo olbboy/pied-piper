@@ -34,6 +34,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "corpus", "sensor")
+LIMIT = 600                                     # seconds; training goes on past --max-time-secs
 PP = os.environ.get("PP", os.path.join(HERE, "..", "pp"))
 
 
@@ -249,7 +250,10 @@ class OpenZL:
         self.zli, self.seconds, self.profile, self.trained = os.path.abspath(zli), seconds, profile, 0
 
     def cmd(self, *a):
-        r = subprocess.run([self.zli, *a], capture_output=True, text=True)
+        try:
+            r = subprocess.run([self.zli, *a], capture_output=True, text=True, timeout=LIMIT)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("zli %s: stopped after %d s" % (a[0], LIMIT))
         if r.returncode:
             raise RuntimeError("zli %s: %s" % (a[0], (r.stderr + r.stdout)[-300:]))
         return r.stdout + r.stderr
@@ -315,7 +319,7 @@ FIELDS = ["table", "tool", "bytes", "out_bytes", "ratio", "compress_mb_s", "rest
 
 
 def run(o):
-    rows = []
+    rows = Out(o.out)
     for e in corpus():
         if o.g and e["name"] not in o.g:
             continue
@@ -348,13 +352,12 @@ def run(o):
                              compress_mb_s="%.2f" % (raw / c / 1e6), restore_mb_s="%.2f" % (raw / r / 1e6), note=note))
             print("%-20s %-22s %10d -> %9d  %7.3fx  %9.2f %9.2f MB/s %s"
                   % (e["name"], name, raw, n, raw / n, raw / c / 1e6, raw / r / 1e6, note), flush=True)
-    write(o.out, rows)
 
 
 def text(o):
     """The files as they are: what someone gets who has CSV and wants it back."""
     import zstandard
-    rows = []
+    rows = Out(o.out)
     for e in corpus():
         if e["kind"] == "parquet" or o.g and e["name"] not in o.g:
             continue
@@ -402,14 +405,18 @@ def text(o):
                              compress_mb_s="%.2f" % (len(raw) / c / 1e6), restore_mb_s="%.2f" % (len(raw) / r / 1e6), note="csv"))
             print("%-20s %-14s %10d -> %9d  %7.3fx  %9.2f %9.2f MB/s"
                   % (e["name"], name, len(raw), n, len(raw) / n, len(raw) / c / 1e6, len(raw) / r / 1e6), flush=True)
-    write(o.out, rows)
 
 
-def write(path, rows):
-    with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, FIELDS, lineterminator="\n")
-        w.writeheader()
-        w.writerows(rows)
+class Out(list):
+    """Rows, on disk as soon as they are known: a run takes hours."""
+    def __init__(self, path):
+        self.f = open(path, "w", newline="")
+        self.w = csv.DictWriter(self.f, FIELDS, lineterminator="\n")
+        self.w.writeheader()
+
+    def append(self, row):
+        self.w.writerow(row)
+        self.f.flush()
 
 
 def table(paths):
