@@ -56,7 +56,7 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 
 ## Đã xong
 
-- **JPEG** (25/12/2026): giảm 22,19% trên 54 ảnh của mốc, Lepton 18,30%.
+- **JPEG** (25/12/2026): giảm 22,19% trên 54 ảnh của mốc, Lepton 18,30%. Tốc độ 0,21 MB/s, Lepton 8 MB/s.
 
 ## Đã thử và bỏ
 

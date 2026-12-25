@@ -14,7 +14,7 @@ Mã được viết mới hoàn toàn. dx-audio và packMP3 dùng LGPL, nên kh�
 
 Không có `-x` thì codec `ts`, `lz` và `vid` vẫn ghi container v2, giống bản trước từng byte.
 
-Tương tự với `pp c anh.jpg` và `pp c tailieu.docx`: khoảng 0,15–0,18 MB/s với JPEG, còn với zip là khoảng 0,1 MB/s tính theo dữ liệu đã bung. File trên 8 MB không được tự chọn hai codec này; `pp` in một dòng nhắc và dùng `lz`.
+Tương tự với `pp c anh.jpg` và `pp c tailieu.docx`: khoảng 0,2 MB/s với JPEG (Lepton khoảng 8 MB/s), còn với zip là khoảng 0,1 MB/s tính theo dữ liệu đã bung. File trên 8 MB không được tự chọn hai codec này; `pp` in một dòng nhắc và dùng `lz`.
 
 ## Trộn context thay vì chọn một context
 

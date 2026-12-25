@@ -23,6 +23,21 @@ Lepton là crate `lepton_jpeg` 0.5.9, JPEG XL là `cjxl` 0.7.0. Số của `pp` 
 
 **Cả hai bộ đều không dùng để tinh chỉnh.** Mọi hằng số được chỉnh trên 19 ảnh khác. 12 ảnh trong đó cũng từ endless-sky, nên bộ thứ hai cùng nguồn với tập chỉnh dù không trùng ảnh nào; bộ Scratch thì độc lập hoàn toàn.
 
+### Tốc độ
+
+Đo riêng lúc máy rảnh (Xeon 2,6 GHz), trên đúng 54 ảnh, một luồng, file đọc từ bộ nhớ:
+
+| | Giảm | Nén | Giải nén |
+|---|---:|---:|---:|
+| `pp -k jpg` | **22,19%** | 0,205 MB/s | 0,214 MB/s |
+| Lepton | 18,30% | **7,85 MB/s** | **8,09 MB/s** |
+
+`pp` nhỏ hơn ở cả 54 ảnh và **chậm hơn khoảng 38 lần**. Ảnh lâu nhất trong bộ mất 1,1 giây. Số của `pp` là một lượt chạy, tính cả đọc và ghi file; số của Lepton là lần nhanh nhất trong ba, chỉ tính trong bộ nhớ. Chi tiết từng ảnh: [CSV](benchmark-261225-jpeg-speed.csv).
+
+### Ảnh cụt và hỏng
+
+`make test` có các JPEG tự sinh bị cắt cụt và bị phá, tất cả khôi phục đúng từng byte. Phép thử làm hỏng chính 54 ảnh trên chưa chạy.
+
 ### Cách làm
 
 Tháo lớp Huffman lấy hệ số DCT, mã hoá lại bằng mô hình trộn, khi giải thì dựng lại đúng luồng Huffman. Ba phần tạo ra khác biệt so với Lepton:
