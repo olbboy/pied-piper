@@ -178,9 +178,10 @@ static int code_plane(model_t *m, const pp_t *p, uint8_t *pix, int comp, int int
                 (qt > 15 ? 15 : qt) * 16 + (qe > 15 ? 15 : qe), arg * 4 + frac + 32 * (qla > 7 ? 7 : qla),
             };
             int v = dec ? 0 : pix[(size_t)y * p->w + i] - base;
-            v = (int)cm_num_code(num, NC, c, sel, v, 250);
+            int64_t got = cm_num_code(num, NC, c, sel, v, 250);
+            if (got < -base || got > 255 - base) return -1;    /* cannot happen to an honest stream */
+            v = (int)got;
             int px = base + v;
-            if (px < 0 || px > 255) return -1;         /* cannot happen to an honest stream */
             x[0] = (uint8_t)px;
             r[0] = (int16_t)v;
             if (dec) pix[(size_t)y * p->w + i] = (uint8_t)px;

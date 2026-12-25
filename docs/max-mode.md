@@ -95,6 +95,7 @@ Bản `pp` cũ từ chối file v3 bằng thông báo rõ ràng. Block vẫn đ�
 |---|---|
 | `make test` | round-trip của mọi codec và chế độ, MP3 nhiều kiểu kể cả file hỏng, chạy 1 và 4 luồng ra cùng byte, JPEG/zip/PNG tự sinh lành và hỏng, 400 archive bị làm hỏng |
 | `make test-fuzz` | bộ giải v3 dưới ASan + UBSan với block bị phá ngẫu nhiên |
+| `make test-san` | mọi test ở trên, chạy trên bản có ASan và UBSan |
 | `make fuzz` | bốn bộ libFuzzer: bộ giải block, bộ đọc archive, khứ hồi, và lớp đóng gói JPEG/zip |
 | `make bench-max` | tải corpus theo SHA-256 rồi đo |
 | `make bench-max-check` | nén lại và so hash từng archive với bản đã công bố |

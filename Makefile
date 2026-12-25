@@ -10,11 +10,19 @@ BIN      = pp
 $(BIN): $(SRC) $(wildcard src/*.h)
 	$(CC) $(CFLAGS) -o $(BIN) $(SRC) $(LDLIBS)
 
-.PHONY: test test-fuzz fuzz test-heavy corpus demo demo-video bench-max bench-max-check clean
+.PHONY: test test-san test-fuzz fuzz test-heavy corpus demo demo-video bench-max bench-max-check clean
 test: $(BIN)
 	sh tests/test-roundtrip.sh
 	sh tests/test-max.sh
 	sh tests/test-pack.sh
+
+# The same tests on a build that stops at any out-of-bounds access and any
+# undefined operation. The exit code sets that apart from a refused archive.
+test-san: $(SRC) $(wildcard src/*.h)
+	$(CC) -g -O2 -std=c99 -Wall -Wextra -pthread -fsanitize=address,undefined \
+	    -fno-sanitize-recover=all -o pp-san $(SRC) $(LDLIBS)
+	export PP=./pp-san ASAN_OPTIONS=exitcode=99 UBSAN_OPTIONS=exitcode=99; \
+	    sh tests/test-roundtrip.sh && sh tests/test-max.sh && sh tests/test-pack.sh
 
 # Damaged blocks against the decoder, with every out-of-bounds access and every
 # undefined operation turned into a failure.
@@ -67,5 +75,5 @@ bench-max-check: $(BIN) corpus
 	python3 bench/bench-max.py check $(BENCH_CSV)
 
 clean:
-	rm -f $(BIN) fuzz-decode $(FUZZERS:%=fuzz-%)
+	rm -f $(BIN) pp-san fuzz-decode $(FUZZERS:%=fuzz-%)
 	rm -rf fuzz-obj bench/corpus bench/results.json bench/results-max.csv
