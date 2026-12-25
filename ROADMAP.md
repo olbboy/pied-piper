@@ -10,7 +10,7 @@ Mỗi mục ghi điều đã đo được và mốc cần vượt, để biết 
 
 ## 2. Zip và docx thật
 
-**Đã biết:** giảm 56,83% trên 8 file ([báo cáo](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md)), nhưng chỉ có một docx do Word tạo. 7-Zip và Zopfli tốn 6% cỡ luồng để ghi phần đoán sai, còn zlib chỉ vài byte.
+**Đã biết:** giảm 56,83% trên 8 file ([báo cáo](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md)), nhưng chỉ có một docx trong corpus. Một docx thật đo riêng giảm 65,5%. 7-Zip và Zopfli tốn 6% cỡ luồng để ghi phần đoán sai, còn zlib chỉ vài byte.
 
 **Mốc:** đo trên archive docx 7,5 MB từng thất bại và ít nhất 20 file văn phòng thật; phần đoán sai của 7-Zip dưới 4%.
 
