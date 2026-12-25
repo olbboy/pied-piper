@@ -2,17 +2,17 @@
 
 Mỗi mục ghi điều đã đo được và mốc cần vượt, để biết khi nào là xong. Thứ tự theo giá trị ước lượng, không phải lịch phát hành.
 
-## 1. JPEG
+## 1. PNG và ảnh không mất dữ liệu
 
-**Đã biết:** trên 54 ảnh, `pp -k lz` giảm 2,87% còn Lepton giảm 18,30%. Cách làm giống codec MP3: tháo lớp Huffman, mô hình hoá hệ số, dựng lại đúng từng byte.
+**Đã biết:** `pp -k zip` giảm 31–52% trên 4 ảnh PNG, nhưng chỉ dùng mô hình byte biết độ dài hàng.
 
-**Mốc:** nhỏ hơn Lepton trên cùng 54 ảnh, và ảnh hỏng hay dị dạng vẫn khôi phục đúng.
+**Mốc:** mô hình riêng cho điểm ảnh, nhỏ hơn WebP lossless cùng nội dung mà vẫn dựng lại đúng file PNG.
 
-## 2. Deflate: zip, docx, jar, png
+## 2. Zip và docx thật
 
-**Đã biết:** tái tạo đúng bộ encode gốc chỉ được 2/240 luồng, và giữ token rồi mã hoá lại chỉ đáng 1,010x. Đoán gần đúng rồi lưu phần sai thì có lãi: thử bằng `preflate-rs`, phần sửa sai chiếm 2–12% cỡ luồng deflate, lãi ròng từ 1,15x tới 2,8x tuỳ nguồn.
+**Đã biết:** giảm 56,83% trên 8 file ([báo cáo](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md)), nhưng chỉ có một docx do Word tạo. 7-Zip và Zopfli tốn 6% cỡ luồng để ghi phần đoán sai, còn zlib chỉ vài byte.
 
-**Mốc:** có lãi trên archive docx 7,5 MB từng thất bại, tính cả khung zip.
+**Mốc:** đo trên archive docx 7,5 MB từng thất bại và ít nhất 20 file văn phòng thật; phần đoán sai của 7-Zip dưới 4%.
 
 ## 3. Tốc độ của `-x` và `mp3`
 
@@ -22,13 +22,13 @@ Mỗi mục ghi điều đã đo được và mốc cần vượt, để biết 
 
 ## 4. An toàn với file lạ
 
-**Đã biết:** `make test-fuzz` phá ngẫu nhiên 168 block mà không có lỗi ASan hay UBSan. Chưa có fuzz theo độ phủ, nên **chưa nên dùng `pp` để giải file từ nguồn không tin cậy**.
+**Đã biết:** `make fuzz` chạy libFuzzer trên cả bốn đường vào, trong CI chạy 4 phút mỗi lần push. Hai lỗi có từ trước đã được tìm ra và sửa. File độc vẫn có thể bắt bộ giải chạy lâu.
 
-**Mốc:** chạy libFuzzer hoặc afl trên từng bộ giải cho tới khi độ phủ ngừng tăng, và đưa vào CI.
+**Mốc:** độ phủ đứng yên sau 24 giờ chạy liên tục, giới hạn được thời gian giải theo cỡ archive, và một người ngoài dự án kiểm lại.
 
 ## 5. Kiểm chứng trên máy khác
 
-**Đã biết:** archive của `-x` và `mp3` trùng hash giữa gcc và clang ở nhiều mức tối ưu, nhưng mới chỉ trên Linux x86-64.
+**Đã biết:** archive của `-x`, `mp3`, `jpg` và `zip` trùng hash giữa gcc và clang ở nhiều mức tối ưu, nhưng mới chỉ trên Linux x86-64.
 
 **Mốc:** `make bench-max-check` báo `0 differ` trên ARM64, và thử được trên một máy big-endian.
 
@@ -53,6 +53,10 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 - `vid`: bù chuyển động một phần tư pixel, khối nhỏ hơn 16×16
 - `ts`: đường riêng cho cột timestamp int64
 - Bindings Python
+
+## Đã xong
+
+- **JPEG** (25/12/2026): giảm 22,19% trên 54 ảnh của mốc, Lepton 18,30%.
 
 ## Đã thử và bỏ
 

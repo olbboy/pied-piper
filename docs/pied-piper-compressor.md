@@ -124,12 +124,12 @@ Nhưng đó không phải giới hạn của dữ liệu. Bộ nén hiểu đị
 
 | Dữ liệu | `pp -k lz` | Bộ nén hiểu định dạng |
 |---|---:|---:|
-| JPEG, 54 ảnh | giảm 2,87% | giảm **18,30%** (Lepton) |
+| JPEG, 54 ảnh | giảm 2,87% | giảm 18,30% (Lepton), **22,19%** (`pp -k jpg`) |
 | MP3, 15 file | giảm 0,68% | giảm 15,21% (dx-audio V2), **18,05%** (`pp -k mp3`) |
 
 H.264 chưa được đo theo cách này.
 
-**Nén thật một file zip đòi hỏi mở bung luồng deflate bên trong.** Hai cách đã thử đều không đủ; cách thứ ba có lãi nhưng chưa đưa vào `pp`. Mã đo của cách transcode nằm trong `bench/deflate-transcode/`.
+**Nén thật một file zip đòi hỏi mở bung luồng deflate bên trong.** Hai cách đã thử đều không đủ; cách thứ ba có lãi và giờ là codec `zip` ([mô tả](max-mode.md#zip-docx-gzip-png)). Mã đo của cách transcode nằm trong `bench/deflate-transcode/`.
 
 Đo trên một archive docx 7,5 MB: mở bung hoàn toàn cho 20,4 MB XML, nén lại bằng `xz -9` ra 4,3 MB, tức **1,72x** so với 1,018x khi nén thẳng. Cơ hội là thật. Nhưng muốn lossless thì phải tái tạo đúng từng bit luồng deflate gốc.
 

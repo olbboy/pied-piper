@@ -333,7 +333,11 @@ static const char *codec_name(int codec) {
 
 /* No -k given: look at the file. Content decides where content can tell, and a
  * bare array of doubles, which looks like nothing, goes by its name. */
-static int detect_codec(FILE *f, const char *path) {
+/* A JPEG or a zip takes ten seconds or more per MB of what is in it. Beyond this
+ * size that is for the user to ask for. */
+#define PACK_AUTO_LIMIT (8u * 1024u * 1024u)
+
+static int detect_codec(FILE *f, const char *path, int quiet) {
     uint8_t *b = malloc(1 << 20);
     size_t n = b ? fread(b, 1, 1 << 20, f) : 0;
     int codec = CODEC_LZ;
@@ -352,11 +356,10 @@ static int detect_codec(FILE *f, const char *path) {
     } else if (mp3c_probe(b, n) >= 8) {
         codec = CODEC_MP3;
     } else if (pack_probe(b, n)) {
-        /* a stream cut by a block edge stays shut, and larger files take their
-         * time, so those are for the user to ask for */
         uint64_t size = 0;
-        if (file_size(path, &size) == 0 && size <= BLOCK_BYTES_LIMIT)
-            codec = pack_probe(b, n) == PACK_JPG ? CODEC_JPG : CODEC_ZIP;
+        int k = pack_probe(b, n) == PACK_JPG ? CODEC_JPG : CODEC_ZIP;
+        if (file_size(path, &size) == 0 && size <= PACK_AUTO_LIMIT) codec = k;
+        else if (!quiet) fprintf(stderr, "pp: -k %s would make this smaller, but take long; using lz\n", codec_name(k));
     } else {
         const char *dot = strrchr(path, '.');
         if (dot && !strcmp(dot, ".f64")) codec = CODEC_TS;
@@ -386,7 +389,7 @@ static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
     FILE *fi = fopen(inp, "rb");
     if (!fi) { fprintf(stderr, "pp: cannot open %s\n", inp); return 1; }
 
-    if (codec == CODEC_AUTO) codec = detect_codec(fi, inp);
+    if (codec == CODEC_AUTO) codec = detect_codec(fi, inp, o->quiet);
     if (IS_SLOW(codec)) max = 1;
     if (o->block_bytes && (!max || codec == CODEC_VID)) {
         fprintf(stderr, "pp: -b applies to -x and to -k mp3, jpg or zip, and not to video\n");
@@ -854,7 +857,7 @@ static void usage(void) {
         "       jpg = JPEG, likewise\n"
         "       zip = zip, docx, xlsx, jar, gzip, PNG: opened, and rebuilt bit for bit\n"
         "       omitted: Y4M, MP3, JPEG and zip are recognised by content (the last two\n"
-        "       up to 64 MB), .f64 by name, everything else is lz\n"
+        "       up to 8 MB), .f64 by name, everything else is lz\n"
         "  -x   smallest output: context mixing, some 0.2 to 1 MB/s a thread, both ways\n"
         "  -b   block size in MB for -x and mp3 (1 to 64, default 4; jpg and zip take\n"
         "       the whole file if they can). Larger is\n"

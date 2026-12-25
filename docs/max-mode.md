@@ -1,4 +1,4 @@
-# Chế độ tỷ lệ cao: `-x` và codec `mp3`
+# Chế độ tỷ lệ cao: `-x` và các codec `mp3`, `jpg`, `zip`
 
 Tài liệu này mô tả phần thêm vào sau khi đối chiếu với [dx-audio](https://github.com/nclamvn/dx-audio). Số đo nằm ở [báo cáo](../plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md).
 
@@ -13,6 +13,8 @@ Mã được viết mới hoàn toàn. dx-audio và packMP3 dùng LGPL, nên kh�
 | `pp c file.mp3` | khoảng 0,14 MB/s cả hai chiều | file MP3, được nhận ra theo nội dung |
 
 Không có `-x` thì codec `ts`, `lz` và `vid` vẫn ghi container v2, giống bản trước từng byte.
+
+Tương tự với `pp c anh.jpg` và `pp c tailieu.docx`: khoảng 0,15–0,18 MB/s với JPEG, còn với zip là khoảng 0,1 MB/s tính theo dữ liệu đã bung. File trên 8 MB không được tự chọn hai codec này; `pp` in một dòng nhắc và dùng `lz`.
 
 ## Trộn context thay vì chọn một context
 
@@ -51,6 +53,22 @@ Với âm thanh có cao độ, ước lượng này đoán đúng dấu nhiều 
 
 File hỏng, bị cắt, nối nhau hay lẫn rác vẫn khôi phục đúng từng byte: khung nào không dựng lại được chính xác thì đi qua đường mã hoá byte thường.
 
+## Codec JPEG
+
+`jpg_parse.c` tháo ảnh thành phần đầu file, hệ số DCT, và vài lựa chọn của bộ nén mà hệ số không cho biết (bit đệm, chỗ cắt chuỗi khối rỗng). Dựng lại không trúng byte nào thì cắt ngay tại đó, phần sau đi như byte thường.
+
+`codec_jpg.c` mã hoá hệ số theo thứ tự: 49 hệ số bên trong, hàng đầu, cột đầu, cuối cùng mới tới DC. Mỗi vị trí tần số có một bộ dự đoán bình phương tối thiểu cho **giá trị có dấu**, lấy từ bốn khối lân cận, độ liên tục qua biên khối, độ sáng ở cùng chỗ và kênh màu kia. Nhờ vậy đoán được cả dấu, thứ mà các bộ nén JPEG khác thường lưu gần như nguyên.
+
+## Zip, docx, gzip, PNG
+
+`codec_pack.c` tìm JPEG và luồng deflate ở bất cứ đâu trong block, tháo tới 6 lớp lồng nhau. Kết quả gồm ba phần: một **bản kế hoạch** ghi cách ghép lại, một **văn bản** gồm mọi byte thường và mọi nội dung đã bung, và luồng số học chứa hệ số JPEG cùng sai lệch deflate. Dữ liệu trông như ngẫu nhiên (video, mã hoá) được để riêng, không phí thời gian mô hình hoá.
+
+`codec_dfl.c` chạy lại cách tìm của zlib trên nội dung đã có và chỉ ghi chỗ luồng thật khác đi. File do zlib tạo tốn vài byte; 7-Zip hay Zopfli tốn khoảng 6% cỡ luồng.
+
+Adler-32, CRC-32, kích thước và mục lục của zip, CRC của khung PNG đều tính lại từ nội dung nên không lưu.
+
+Với `-x`, codec tổng quát cũng thử cách này, nên file tar chứa ảnh hay docx vẫn có lãi.
+
 ## Kiểm tra archive
 
 ```bash
@@ -59,23 +77,24 @@ pp v file.pp goc.dat      # so từng byte với bản gốc
 pp c --verify in out.pp   # nén xong đọc lại từ đĩa và so với gốc
 ```
 
-`--verify` bật sẵn cho `-x` và `mp3`. Mô hình thích nghi phức tạp hơn nhiều so với LZ, nên lời hứa lossless cần được kiểm trên chính file của bạn chứ không chỉ trên bộ test. Nếu kiểm thất bại, `pp` xoá archive và thoát khác 0. Tắt bằng `--no-verify` thì thời gian giảm khoảng một nửa.
+`--verify` bật sẵn cho `-x`, `mp3`, `jpg` và `zip`. Mô hình thích nghi phức tạp hơn nhiều so với LZ, nên lời hứa lossless cần được kiểm trên chính file của bạn chứ không chỉ trên bộ test. Nếu kiểm thất bại, `pp` xoá archive và thoát khác 0. Tắt bằng `--no-verify` thì thời gian giảm khoảng một nửa.
 
 ## Container v3
 
 Giống v2, khác ở hai điểm: số phiên bản là 3, và mỗi payload bắt đầu bằng một byte phương pháp.
 
-| Mã | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
-|---|---|---|---|---|---|---|---|
-| Phương pháp | để nguyên | `ts` | `cm` | `tsx` | `vid` | `vidx` | `mp3` |
+| Mã | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|---|
+| Phương pháp | để nguyên | `ts` | `cm` | `tsx` | `vid` | `vidx` | `mp3` | JPEG/zip |
 
-Bản `pp` cũ từ chối file v3 bằng thông báo rõ ràng. Block vẫn độc lập với nhau, nên song song và truy cập ngẫu nhiên vẫn còn. `-b` đổi cỡ block từ 1 tới 64 MB (mặc định 4): block lớn cho file nhỏ hơn, đổi lại ít việc để chia luồng và tốn RAM hơn.
+Bản `pp` cũ từ chối file v3 bằng thông báo rõ ràng. Block vẫn độc lập với nhau, nên song song và truy cập ngẫu nhiên vẫn còn. `-b` đổi cỡ block từ 1 tới 64 MB (mặc định 4, riêng `jpg` và `zip` là 64 để lấy trọn file): block lớn cho file nhỏ hơn, đổi lại ít việc để chia luồng và tốn RAM hơn.
 
 ## Bộ test
 
 | Lệnh | Kiểm gì |
 |---|---|
-| `make test` | round-trip của mọi codec và chế độ, MP3 nhiều kiểu kể cả file hỏng, chạy 1 và 4 luồng ra cùng byte, 160 archive bị làm hỏng |
+| `make test` | round-trip của mọi codec và chế độ, MP3 nhiều kiểu kể cả file hỏng, chạy 1 và 4 luồng ra cùng byte, JPEG/zip/PNG tự sinh lành và hỏng, 400 archive bị làm hỏng |
 | `make test-fuzz` | bộ giải v3 dưới ASan + UBSan với block bị phá ngẫu nhiên |
+| `make fuzz` | bốn bộ libFuzzer: bộ giải block, bộ đọc archive, khứ hồi, và lớp đóng gói JPEG/zip |
 | `make bench-max` | tải corpus theo SHA-256 rồi đo |
 | `make bench-max-check` | nén lại và so hash từng archive với bản đã công bố |

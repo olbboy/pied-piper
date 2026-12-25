@@ -1,12 +1,12 @@
 # pied-piper
 
-Bộ nén **không mất dữ liệu** cho chuỗi thời gian, video thô, MP3 và byte tổng quát. Viết bằng C99 thuần, khoảng 7.400 dòng, không cần thư viện ngoài.
+Bộ nén **không mất dữ liệu** cho JPEG, MP3, zip/docx/PNG, video thô, chuỗi thời gian và byte tổng quát. Viết bằng C99 thuần, khoảng 10.600 dòng, không cần thư viện ngoài.
 
 Mã nguồn công khai, **miễn phí cho mục đích phi thương mại**. Dùng trong kinh doanh cần [giấy phép thương mại](COMMERCIAL.md).
 
 ## Bài toán
 
-Bộ nén tổng quát như gzip hay zstd chỉ nhìn thấy byte. Chúng bỏ qua cấu trúc mà ta biết trước: số đo cảm biến thay đổi chậm, khung hình sau giống khung hình trước, còn bên trong MP3 là hệ số tần số được ghi bằng bảng mã cố định từ thập niên 1990.
+Bộ nén tổng quát như gzip hay zstd chỉ nhìn thấy byte. Chúng bỏ qua cấu trúc mà ta biết trước: số đo cảm biến thay đổi chậm, khung hình sau giống khung hình trước, còn bên trong MP3 và JPEG là hệ số tần số được ghi bằng bảng mã của thập niên 1990.
 
 Bộ nén chuyên biệt khai thác được cấu trúc đó, nhưng thường chỉ làm một loại dữ liệu, và số đo của chúng khó kiểm lại. pied-piper gom nhiều codec chuyên biệt vào một công cụ, kèm cách để bất kỳ ai cũng kiểm được từng con số.
 
@@ -14,33 +14,36 @@ Bộ nén chuyên biệt khai thác được cấu trúc đó, nhưng thường 
 
 | Mục tiêu | Hiện trạng |
 |---|---|
-| Khôi phục đúng từng byte | 85 test đạt. 160 archive bị cố ý phá: không cái nào cho output sai |
-| File nhỏ hơn công cụ tốt nhất cho từng loại | Đạt trên tổng của cả 5 nhóm đã đo, chưa đạt trên mọi file |
+| Khôi phục đúng từng byte | 94 test đạt. 400 archive bị cố ý phá: không cái nào cho output sai |
+| File nhỏ hơn công cụ tốt nhất cho từng loại | Đạt trên tổng của cả 8 nhóm đã đo, chưa đạt trên mọi file |
 | Nhanh khi cần nhanh | Telemetry 792 MB/s một luồng, 6,4–7,3 GB/s ở 16 luồng (máy 18 nhân) |
 | RAM không tăng theo cỡ file | Codec `ts`: file 4 GB nén hết 36 MB, file 64 MB hết 33 MB |
-| Ai cũng kiểm lại được | 47 file có SHA-256; gcc và clang cho 94/94 archive trùng hash |
+| Ai cũng kiểm lại được | 127 file có SHA-256; gcc và clang cho archive trùng hash |
 
 Dung lượng tiết kiệm được, càng cao càng tốt:
 
 | Dữ liệu | `pp` thường | `pp` tốt nhất | Đối thủ mạnh nhất đã đo |
 |---|---:|---:|---:|
+| JPEG từ Scratch, 54 ảnh | 2,87% | **22,19%** | 18,30% (Lepton) |
+| JPEG từ endless-sky, 18 ảnh | 0,99% | **20,68%** | 15,24% (Lepton) |
+| docx, pptx, `.whl`, PNG, 8 file | 2,72% | **56,83%** | 34,27% (preflate + `zpaq -m5`) |
 | MP3 độc lập, 15 file | 0,68% | **18,05%** | 15,21% (dx-audio V2) |
 | MP3 của dx-audio, 10 file | 10,29% | **28,24%** | 26,78% (dx-audio V2) |
 | Byte tổng quát, 6 file | 73,03% | **81,80%** | 80,98% (`zpaq -m5`) |
 | Video quay thật, 2 clip | 85,49% | **90,87%** | 89,64% (x264 veryslow, lossless) |
 | Telemetry **tổng hợp**, 8 file | 89,72% | **90,54%** | 86,51% (`xz -9e`) |
 
-"Tốt nhất" là `-x`, hoặc codec `mp3` với file MP3. Số từng file ở [báo cáo](plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md).
+"Tốt nhất" là `-x`, hoặc codec riêng với MP3, JPEG và zip; ba loại này được nhận ra tự động. Số từng file ở báo cáo [JPEG và zip](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md) và báo cáo [các nhóm còn lại](plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md).
 
 ## Giới hạn
 
-- **Chế độ tốt nhất rất chậm.** 0,13–0,9 MB/s mỗi luồng (telemetry 1,6–6 MB/s), giải nén chậm gần như nén, khoảng 80–155 MB RAM cho một luồng. Hợp với lưu trữ lâu dài, không hợp với dữ liệu nóng.
+- **Chế độ tốt nhất rất chậm.** 0,13–0,9 MB/s mỗi luồng (telemetry 1,6–6 MB/s), giải nén chậm gần như nén, khoảng 80–180 MB RAM cho một luồng ở các file đã đo. Riêng `jpg` và `zip` giữ cả file trong bộ nhớ, tới 64 MB mỗi khối, nên file lớn tốn hơn nhiều. Với zip, tốc độ tính theo dữ liệu **đã bung**: docx 38 KB bung ra 917 KB mất 5 giây. Hợp với lưu trữ lâu dài, không hợp với dữ liệu nóng.
 - **Không thắng ở mọi file.** dx-audio V2 hơn 2,5% ở một bài nhạc, `zpaq` hơn ở một file lớn, x264 hơn sát nút ở một clip. paq8px và cmix chưa được so và nhiều khả năng còn nhỏ hơn.
-- **Zip, JPEG, MP4 gần như không nhỏ đi.** pp chưa có codec cho chúng. Lepton giảm được 18,3% ở JPEG, pp chỉ 2,9%.
+- **MP4 không nhỏ đi.** pp chưa có codec cho H.264. JPEG và zip lớn hơn 8 MB mặc định đi đường nhanh, vì chế độ này mất hơn nửa phút cho mỗi MB zip; muốn nhỏ thì thêm `-k jpg` hoặc `-k zip`.
 - **Video thường thua ở vài loại cảnh.** Không có `-x` thì x264 lossless vẫn nhỏ hơn ở cảnh tĩnh và ảnh chụp chi tiết.
 - **Trùng lặp tầm xa bị bỏ lỡ** vì mỗi block được nén độc lập. Đây là đánh đổi có chủ ý.
-- **Chưa nên giải file từ nguồn không tin cậy.** Bộ giải mới qua fuzz ngẫu nhiên, chưa qua fuzz theo độ phủ.
-- **`-x` và `mp3` mới chỉ thử trên Linux x86-64.** Chưa kiểm trên ARM hay macOS.
+- **File `.pp` lạ vẫn cần cẩn thận.** Mọi bộ giải đã qua fuzz theo độ phủ và không còn lỗi bộ nhớ nào được biết, nhưng chưa ai bên ngoài kiểm độc lập. File độc vẫn có thể bắt máy chạy rất lâu, nên hãy đặt giới hạn thời gian và RAM.
+- **`-x`, `mp3`, `jpg` và `zip` mới chỉ thử trên Linux x86-64.** Chưa kiểm trên ARM hay macOS.
 
 > Archive `ts` tạo bằng bản trước ngày 25/12/2026 nên được kiểm bằng `pp t` khi còn giữ file gốc. Bản cũ có thể ghi archive không giải được nếu cột timestamp micro giây ngắt từ 6 giờ trở lên. Bản hiện tại đã sửa.
 
@@ -54,23 +57,26 @@ make
 ./pp c data.f64 out.pp     # nén, tự chọn codec
 ./pp c -x data.bin out.pp  # nhỏ nhất, chậm
 ./pp c song.mp3 out.pp     # MP3, khôi phục đúng từng byte
+./pp c photo.jpg out.pp    # JPEG, cũng vậy
+./pp c report.docx out.pp  # zip, docx, xlsx, jar, gzip, PNG
 ./pp d out.pp data.f64     # giải nén
 ./pp t out.pp              # kiểm archive, không ghi gì
 ./pp v out.pp data.f64     # so archive với bản gốc
 ```
 
-Y4M và MP3 được nhận ra theo nội dung, `.f64` theo tên, còn lại dùng codec tổng quát. Video thô không có header cần kích thước:
+Y4M, MP3, JPEG, zip, gzip và PNG được nhận ra theo nội dung, `.f64` theo tên, còn lại dùng codec tổng quát. Video thô không có header cần kích thước:
 
 ```bash
 ./pp c -g 1920x1080 raw.yuv out.pp
 ```
 
-`-x` và `mp3` đọc lại archive từ đĩa rồi so với bản gốc trước khi báo thành công.
+`-x`, `mp3`, `jpg` và `zip` đọc lại archive từ đĩa rồi so với bản gốc trước khi báo thành công.
 
 | Lệnh | Việc |
 |---|---|
-| `make test` | 85 test khôi phục, có cả archive bị phá |
+| `make test` | 94 test khôi phục, có cả archive bị phá |
 | `make test-fuzz` | phá bộ giải dưới ASan và UBSan |
+| `make fuzz` | fuzz theo độ phủ bằng libFuzzer, cần clang |
 | `make test-heavy` | file 4 GB với trần RAM 500 MB |
 | `make demo` | so với gzip, zstd, lz4 |
 | `make bench-max-check` | tải corpus, nén lại, so hash với bản đã công bố |
@@ -89,6 +95,8 @@ Không block nào cần block bên cạnh. Nhờ vậy nén và giải chia đư
 | `lz` | byte bất kỳ | tìm chuỗi lặp, chọn đường rẻ nhất theo giá bit thật |
 | `vid` | video thô | đoán điểm ảnh từ lân cận, khung trước, hoặc bù chuyển động |
 | `mp3` | MP3 | tháo lớp Huffman, đoán hệ số bằng cách kéo dài tín hiệu âm thanh và tìm đoạn nhạc giống |
+| `jpg` | JPEG | tháo lớp Huffman, đoán hệ số từ khối lân cận, biên khối và các kênh khác |
+| `zip` | zip, docx, jar, gzip, PNG | mở ra nén phần ruột, đoán lại các lựa chọn của bộ nén gốc và chỉ ghi chỗ sai |
 
 `-x` thay phần mã hoá của ba codec đầu bằng **trộn context**: khoảng 20 dự đoán cho mỗi bit, một mạng nhỏ học trọng số ngay trong lúc chạy. Tất cả dùng số nguyên, nên archive không đổi theo compiler hay máy đã thử.
 
@@ -96,10 +104,10 @@ Chi tiết: [chế độ thường](docs/pied-piper-compressor.md), [chế độ
 
 ## Bài toán đang mở
 
-1. **JPEG**: Lepton cho thấy còn 18% để lấy.
-2. **Zip, docx, jar**: đoán bộ encode rồi lưu phần sai, đo thử đã có lãi.
-3. **Tốc độ** của chế độ tỷ lệ cao.
-4. **Fuzz theo độ phủ**, để giải được file lạ một cách an toàn.
+1. **Tốc độ** của chế độ tỷ lệ cao.
+2. **Kiểm chứng trên ARM và macOS.**
+3. **PNG**: mô hình riêng cho điểm ảnh.
+4. **File docx và xlsx thật**, để đo ngoài các file mẫu.
 5. **Dữ liệu cảm biến thật** thay cho corpus tổng hợp.
 
 Mốc cần vượt cho từng mục ở [ROADMAP.md](ROADMAP.md).

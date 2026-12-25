@@ -41,6 +41,9 @@ is() { # is <codec> <file> <at most this many percent of the original>
 is jpg j-420.jpg 72; is jpg j-prog.jpg 75; is jpg j-cmyk.jpg 76; is jpg j-422-restart.jpg 77
 is zip z-level1.gz 65; is zip z-level9.gz 68; is zip z-document.docx 75; is zip z-picture.png 80
 ok "recognised, and smaller"
+head -c 8388608 /dev/zero > "$TD/pad"; cat "$TD/in/j-420.jpg" "$TD/pad" > "$TD/huge.jpg"
+$PP c "$TD/huge.jpg" "$TD/c.pp" > "$TD/log" 2>&1; grep -q "codec=lz" "$TD/log" && grep -q "pp: -k jpg would" "$TD/log" || fail "large files are for the user to decide"
+ok "a large JPEG takes the fast way, and says so"
 # the same data inside a second archive is seen for what it is
 [ "$(size "$TD/in/z-nested.zip")" -lt $(($(size "$TD/in/z-document.docx") * 110 / 100)) ] || fail "nested archives"
 ok "archives inside archives"
