@@ -190,7 +190,7 @@ static int code_plane(model_t *m, const pp_t *p, uint8_t *pix, int comp, int int
             if (++ols->tick >= 8) { ols->tick = 0; cm_ols_solve(ols, 11); }
             int d1 = px * 16 - q1, d2 = px * 16 - q2;
             d1 = d1 > 2047 ? 2047 : d1 < -2047 ? -2047 : d1; d2 = d2 > 2047 ? 2047 : d2 < -2047 ? -2047 : d2;
-            int32_t g1 = (int32_t)(((int64_t)d1 << 16) / pw), g2 = (int32_t)(((int64_t)d2 << 16) / pw);
+            int32_t g1 = (int32_t)(((int64_t)d1 * 65536) / pw), g2 = (int32_t)(((int64_t)d2 * 65536) / pw);
             for (int k = 0; k < nl; k++) {
                 int64_t u1 = w1[k] + (((int64_t)g1 * f[k]) >> 9), u2 = w2[k] + (((int64_t)g2 * f[k]) >> 13);
                 w1[k] = (int32_t)(u1 > 1 << 22 ? 1 << 22 : u1 < -(1 << 22) ? -(1 << 22) : u1);

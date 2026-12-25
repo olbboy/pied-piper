@@ -74,9 +74,9 @@ static int run(model_t *m, int64_t *q, uint8_t *exc, uint64_t *raw, size_t n,
         int c = (int)(i % (size_t)ncol);
         col_t *s = &m->col[c];
         if (has_exc) {
-            int e = slot_bit(ac, &m->isexc[pe & 3], exc[i]);
+            int e = slot_bit(ac, &m->isexc[pe], exc[i]);
             exc[i] = (uint8_t)e;
-            pe = pe * 2 + e;
+            pe = (pe * 2 + e) & 3;
             if (e) {
                 uint64_t u = 0;
                 for (int b = 0; b < 8; b++) {

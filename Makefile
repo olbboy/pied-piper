@@ -9,9 +9,19 @@ BIN      = pp
 $(BIN): $(SRC) $(wildcard src/*.h)
 	$(CC) $(CFLAGS) -o $(BIN) $(SRC) $(LDLIBS)
 
-.PHONY: test test-heavy corpus demo demo-video clean
+.PHONY: test test-fuzz test-heavy corpus demo demo-video clean
 test: $(BIN)
 	sh tests/test-roundtrip.sh
+	sh tests/test-max.sh
+
+# Damaged blocks against the decoder, with every out-of-bounds access and every
+# undefined operation turned into a failure.
+FUZZ_ROUNDS ?= 40
+test-fuzz: tests/fuzz-decode.c $(SRC) $(wildcard src/*.h)
+	$(CC) -g -O2 -std=c99 -Wall -Wextra -fsanitize=address,undefined \
+	    -fno-sanitize-recover=all -o fuzz-decode tests/fuzz-decode.c \
+	    $(filter-out src/pp_main.c,$(SRC)) $(LDLIBS)
+	sh tests/test-fuzz.sh $(FUZZ_ROUNDS)
 
 # GB-scale round-trip with a peak-RSS ceiling: guards the streaming invariant.
 test-heavy: $(BIN) corpus
@@ -29,5 +39,5 @@ demo-video: $(BIN)
 	sh bench/demo-video.sh
 
 clean:
-	rm -f $(BIN)
+	rm -f $(BIN) fuzz-decode
 	rm -rf bench/corpus bench/results.json

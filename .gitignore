@@ -2,3 +2,4 @@
 pp
 bench/corpus/
 bench/results.json
+fuzz-decode

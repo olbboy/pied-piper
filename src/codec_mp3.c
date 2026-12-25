@@ -21,9 +21,7 @@
  * The numbers below were tuned on eight files that are kept out of every
  * published figure; see plans/reports. */
 #define NCOEF     24           /* contexts per magnitude decision */
-#ifndef COEF_BITS
-#define COEF_BITS 19           /* slots per context, log2 */
-#endif
+#define COEF_BITS 19           /* slots per context, log2, at most */
 #define NIN       (NCOEF + 2)  /* plus a bias and the match model */
 #define NSETS     6            /* weight sets voting on a magnitude */
 #define SETMAX    1024
@@ -45,7 +43,8 @@ typedef struct {
 typedef struct {
     cm_ac_t ac;
 
-    cm_slot_t *coef;           /* NCOEF tables of 1 << COEF_BITS */
+    cm_slot_t *coef;           /* NCOEF tables of 1 << cbits */
+    int cbits;
     cm_slot_t *sign;
     cm_slot_t *gen;
     int32_t w[NSETS][SETMAX][NIN];
@@ -106,10 +105,13 @@ static void model_free(model_t *m) {
     free(m);
 }
 
-static model_t *model_new(void) {
+static model_t *model_new(size_t n) {
     model_t *m = calloc(1, sizeof *m);
     if (!m) return NULL;
-    size_t nc = (size_t)NCOEF << COEF_BITS, ns = (size_t)NSIGN << SIGN_BITS;
+    /* a short block cannot fill large tables, so it does not wait for them */
+    m->cbits = 14;
+    while (m->cbits < COEF_BITS && (size_t)1 << m->cbits < n * 8) m->cbits++;
+    size_t nc = (size_t)NCOEF << m->cbits, ns = (size_t)NSIGN << SIGN_BITS;
     size_t ng = (size_t)NGEN << GEN_BITS;
     m->coef = malloc(nc * sizeof(cm_slot_t));
     m->sign = malloc(ns * sizeof(cm_slot_t));
@@ -593,8 +595,8 @@ static void code_granule(model_t *m, const mp3_hdr_t *h, mp3_gr_t *g, int ch) {
         cc[22] = K(qmp, ql, md, bl);
         cc[23] = K(qlog(mp), qme, t, u1);
         for (int k = 0; k < NCOEF; k++) {
-            uint32_t hh = cm_hash(cc[k], (uint32_t)k * 31 + 5) >> (32 - COEF_BITS);
-            c.base[k] = &m->coef[((size_t)k << COEF_BITS) + (hh & ~15u)];
+            uint32_t hh = cm_hash(cc[k], (uint32_t)k * 31 + 5) >> (32 - m->cbits);
+            c.base[k] = &m->coef[((size_t)k << m->cbits) + (hh & ~15u)];
         }
         c.msym = ms < 0 ? -1 : ms >> 1;
         if (c.msym > 120) c.msym = -1;
@@ -979,7 +981,7 @@ static int code_frame(model_t *m, seq_t *q, const mp3_hdr_t *h, mp3_frame_t *f,
     uint32_t c0[NGEN] = {0, (uint32_t)q->parsed & 1, (uint32_t)q->parsed & 255, 1, 2, 3, 4};
     CAT(m, 5);
     usable = (int)code_val(m, (uint32_t)usable, 1, F_OK, c0);
-    q->parsed = q->parsed << 1 | usable;
+    q->parsed = (q->parsed << 1 | usable) & 255;
     if (!usable) {
         uint32_t b = 0;
         for (int i = 0; i < h->side_len; i++) {
@@ -1006,7 +1008,7 @@ static int code_frame(model_t *m, seq_t *q, const mp3_hdr_t *h, mp3_frame_t *f,
     int guess = tight > (size_t)most ? most : (int)tight;
     uint32_t c3[NGEN] = {0, (uint32_t)q->mdb & 1, (uint32_t)q->mdb & 255, 1, guess == most, 2, 3};
     int same = (int)code_val(m, f->mdb == guess, 1, F_MDB, c3);
-    q->mdb = q->mdb << 1 | same;
+    q->mdb = (q->mdb << 1 | same) & 255;
     if (same) f->mdb = guess;
     else {
         uint32_t c4[NGEN] = {0, (uint32_t)q->slack, (uint32_t)guess, (uint32_t)guess >> 5, 1, 2, 3};
@@ -1103,7 +1105,7 @@ size_t mp3c_encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap_) {
     for (size_t i = 0; i < ni; i++) nf += (size_t)it[i].frame;
     if (nf < 4) { free(it); return 0; }
 
-    model_t *m = model_new();
+    model_t *m = model_new(n);
     uint8_t *M = calloc(n + 8, 1);
     mp3_frame_t *f = calloc(1, sizeof *f);
     size_t r = 0;
@@ -1144,6 +1146,7 @@ size_t mp3c_encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap_) {
         code_header(m, &q, hd);
         memcpy(side, p + 4 + 2 * h.crc, (size_t)h.side_len);
         size_t Aend = A + (size_t)(h.frame_len - 4 - 2 * h.crc - h.side_len);
+        memset(f, 0, sizeof *f);          /* as the decoder does: contexts read it */
         int ok = frame_usable(side, &h, f, M, A, Aend, rd.pos);
         if (code_frame(m, &q, &h, f, side, ok, A, Aend, &rd, NULL)) goto done;
         if (h.crc) { memcpy(crc, p + 4, 2); code_crc(m, crc, hd, side, h.side_len); }
@@ -1165,7 +1168,7 @@ done:
 
 int mp3c_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n) {
     mp3c_init();
-    model_t *m = model_new();
+    model_t *m = model_new(n);
     uint8_t *M = calloc(n + 8, 1);
     mp3_frame_t *f = calloc(1, sizeof *f);
     /* where each frame's main data area goes once the bit stream is whole */
