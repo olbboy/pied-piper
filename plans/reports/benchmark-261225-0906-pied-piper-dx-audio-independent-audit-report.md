@@ -6,7 +6,7 @@ Ngày: 2026-12-25 · Đối tượng: `nclamvn/dx-audio` @ `72e1768` · Máy: Li
 
 1. **Số công bố của dx-audio là thật.** Tải đúng 10 file gốc, chạy lại 30 phép đo: 30/30 khôi phục khớp từng byte, 30/30 trùng kích thước, 30/30 trùng SHA-256 của luồng nén.
 2. **26,78% không phải mức nên kỳ vọng.** Trên 15 file MP3 khác, V2 giảm **15,21%**. Phần vượt packMP3 là 3,25% (tác giả: 4,46%).
-3. **V2 có lỗi tràn bộ nhớ, dính ngay 2 trong 10 file benchmark.** Build bằng clang thì crash. Archive Glowsphere đã công bố không giải được bằng bản clang, cũng không giải được sau khi vá lỗi.
+3. **V2 có lỗi tràn bộ nhớ, dính ngay 2 trong 10 file benchmark.** Build bằng clang thì crash. Archive Glowsphere tạo bằng bản g++ mặc định không giải được bằng bản clang. Vá được mà không đổi định dạng nén, xem mục 3.
 4. **Hai giả định của pied-piper cần sửa.** "Dữ liệu đã nén thì ~1.00x là câu trả lời đúng" chỉ đúng với bộ nén tổng quát. "Chỉ có hai cách" để nén lại deflate là sai: có cách thứ ba, đo được lãi 1,17x–2,89x.
 
 ## 1. Tái lập số của tác giả
@@ -51,15 +51,35 @@ Vì sao lệch với 26,78%:
 | g++ -O3 (mặc định) | trùng công bố | trùng công bố |
 | clang++ -O3 (`CXX=clang++ bash make.sh`) | **crash** | **crash** |
 | g++ -O3 -march=native -flto | 1.054.849 B thay vì 769.717 | 8.800.745 B thay vì 7.459.861 |
-| Đã vá thành `[580]` | trùng công bố | cùng kích thước, **khác SHA** |
+| Chỉ đổi thành `[580]` | trùng công bố | cùng kích thước, **khác SHA** |
+| Vá giữ định dạng (dưới đây), g++ và clang | trùng công bố | trùng công bố |
 
 Cơ chế: trong bản g++ mặc định, `matches` nằm ngay sau `leftExtra`, nên hai phần tử tràn ghi đè đầu bộ đệm lịch sử của match predictor. Encoder và decoder cùng hỏng giống nhau nên vẫn lossless. Kiểm chứng: mô phỏng đúng sự ghi đè đó trong bản clang thì ra lại **đúng SHA công bố** của cả hai file.
 
 Hệ quả:
 
 - Lệnh `pack` tự giải thử nên không âm thầm tạo archive hỏng. Rủi ro nằm ở việc **mở lại archive bằng binary khác**: giải Glowsphere bằng bản clang thì crash.
-- Vá thành `[580]` làm đổi format với một số file. Cần đổi magic (chẳng hạn `DXV3`), đồng thời giữ decoder cũ cho archive đã tạo.
+- Chỉ đổi `576` thành `580` thì hết crash, nhưng làm đổi định dạng với một số file: archive Glowsphere cũ không giải được nữa.
 - 0/15 file trong corpus độc lập dính lỗi; 2/10 file của tác giả dính, chiếm 48% dung lượng.
+
+### Bản vá giữ nguyên định dạng
+
+Luồng đã công bố phụ thuộc vào sự ghi đè, nên cách vá đúng là biến nó thành hành vi tường minh, thay cho mọi chỗ đọc và ghi `leftExtra`:
+
+```cpp
+static inline int getExtra(int p){
+ if(p<576)return leftExtra[p];
+ const unsigned char *b=matches[0].buffer+2*(p-576);return b[0]|b[1]<<8;
+}
+static inline void setExtra(int p,int v){
+ if(p<576){leftExtra[p]=v;return;}
+ unsigned char *b=matches[0].buffer+2*(p-576);b[0]=v&255;b[1]=(v>>8)&255;
+}
+```
+
+Bản clang -O3 đã vá cho đúng SHA công bố trên **10/10** file, và giải đúng từng byte archive cũ của Glowsphere lẫn Cave Explorer. Bản `-march=native -flto` cũng trùng SHA trên hai file này. ASan và UBSan không báo lỗi nào trên Cave Explorer.
+
+*Đính chính: bản đầu của báo cáo này viết rằng vá lỗi buộc phải đổi magic. Điều đó sai.*
 
 ## 4. Độ bền
 
@@ -117,4 +137,4 @@ Mỗi bên mạnh đúng chỗ bên kia yếu.
 
 1. ~~Có sửa các câu ở `README.md:43`, docs dòng 119–129 và `verify-roundtrip.c:10` không?~~ Đã sửa, cùng chú thích ở `deflate.h`. Số dòng trong báo cáo này trỏ tới bản trước khi sửa (`bc65843`). Các báo cáo tháng 8 giữ nguyên làm bản ghi lịch sử.
 2. Có mở lại hướng deflate bằng cách dự đoán + sửa sai không? Nên thử trước trên archive docx 7,5 MB cũ.
-3. Có báo lỗi `leftExtra` cho tác giả dx-audio không? Chưa gửi gì.
+3. Báo lỗi `leftExtra` cho tác giả dx-audio: nội dung và bản vá đã soạn, chưa gửi.
