@@ -624,12 +624,12 @@ static void code_granule(model_t *m, const mp3_hdr_t *h, mp3_gr_t *g, int ch) {
 
         /* how well the other channel, and the previous granule, have been
          * predicting this one just above here */
-        int eo = 0, ea = 0, bo = 0, eq = 0, ef = 0;
+        int eo = 0, ea = 0, eq = 0, ef = 0;
         for (int z = 1; z <= 4; z++) {
             int d1 = X[j + z] - C[j + z], d2 = X[j + z] - A[j + z];
             int d3 = X[j + z] - Q[j + z], d4 = X[j + z] - F[j + z];
             eq += d3 < 0 ? -d3 : d3; ef += d4 < 0 ? -d4 : d4;
-            eo += d1 < 0 ? -d1 : d1; ea += d2 < 0 ? -d2 : d2; bo += d1;
+            eo += d1 < 0 ? -d1 : d1; ea += d2 < 0 ? -d2 : d2;
         }
         int qeo = qlog(eo >> 1), qea = qlog(ea >> 1), qeq = qlog(eq >> 1), qef = qlog(ef >> 1);
         if (i_region != (j < r1x ? 0 : j < r2x ? 1 : j < bv ? 2 : 3)) {

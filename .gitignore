@@ -11,4 +11,5 @@ fuzz-obj/
 crash-*
 slow-*
 timeout-*
+oom-*
 fuzz-corpus/

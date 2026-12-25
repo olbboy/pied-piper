@@ -70,6 +70,13 @@ static inline size_t jpg_block_limit(size_t n) {
     return n >= m / 8 ? m : n * 8 + 4096;
 }
 
+/* How many blocks it has. */
+static inline size_t jpg_blocks(const jpg_t *j) {
+    size_t n = 0;
+    for (int i = 0; i < j->nc; i++) n += (size_t)j->c[i].bw * (size_t)j->c[i].bh;
+    return n;
+}
+
 /* Rebuilds the first n bytes of the file into out. Returns how many it could. */
 size_t jpg_write(jpg_t *j, const uint8_t *head, size_t nhead,
                  const uint8_t *side, size_t nside, uint8_t *out, size_t n);

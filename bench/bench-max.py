@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bench-max.py — reproducible measurements of the -x and mp3 modes.
+"""bench-max.py — reproducible measurements of the -x, mp3, jpg and zip modes.
 
 Every input is named by its SHA-256 in max-corpus.json, and every archive pp
 writes is a pure function of the input, so a result can be checked rather than
@@ -112,7 +112,12 @@ def obtain(e, dest, cache):
             f.write(data)
         return
     root = open_source(src, cache)
-    path = os.path.join(root, "x", src["path"]) if "path" in src else os.path.join(root, "download")
+    if "path" in src:
+        path = os.path.join(root, "x", src["path"])
+    elif "pypi" in src:                              # the package itself
+        path = os.path.join(root, os.listdir(root)[0])
+    else:
+        path = os.path.join(root, "download")
     if "frames" in src:
         first, count = src["frames"]
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-vf",
@@ -162,8 +167,8 @@ def cmd_fetch(args):
 def pp_flags(e, best):
     if e["codec"] == "vid":
         return (["-x"] if best else []) + ["-g", e["geometry"]]
-    if e["codec"] == "mp3":
-        return ["-k", "mp3" if best else "lz"]
+    if e["codec"] in ("mp3", "jpg", "zip"):
+        return ["-k", e["codec"] if best else "lz"]
     return (["-x"] if best else []) + ["-k", e["codec"]]
 
 
@@ -180,13 +185,17 @@ def tools(e):
             yield name, ["ffmpeg", "-v", "error", "-y"] + raw + ["-i", "{in}", "-threads", "1"] + opts + \
                 ["-f", "matroska", "{out}"], \
                 ["ffmpeg", "-v", "error", "-y", "-i", "{out}", "-pix_fmt", "yuv420p", "-f", "rawvideo", "{back}"]
+    if e["codec"] == "jpg" and shutil.which("cjxl"):
+        yield "cjxl -e 9", ["sh", "-c", "cp '{in}' '{dir}/f.jpg' && cjxl --quiet --lossless_jpeg=1 -e 9 '{dir}/f.jpg' "
+                            "'{dir}/f.jxl' && mv '{dir}/f.jxl' '{out}'"], \
+            ["sh", "-c", "cp '{out}' '{dir}/g.jxl' && djxl --quiet '{dir}/g.jxl' '{dir}/g.jpg' && mv '{dir}/g.jpg' '{back}'"]
     sh = "cat < '{in}' | %s > '{out}'"
     if shutil.which("xz"):
         yield "xz -9e", ["sh", "-c", sh % "xz -9e -T1 -c"], ["sh", "-c", "xz -dc < '{out}' > '{back}'"]
     if shutil.which("zstd"):
         yield "zstd -19 --ultra", ["sh", "-c", sh % "zstd -q --ultra -19 -c"], \
             ["sh", "-c", "zstd -q -dc < '{out}' > '{back}'"]
-    if e["group"] == "general" and shutil.which("zpaq"):
+    if e["group"] in ("general", "packed") and shutil.which("zpaq"):
         yield "zpaq -m5", ["sh", "-c", "cp '{in}' '{dir}/f' && cd '{dir}' && zpaq a z.zpaq f -m5 -t1 "
                            ">/dev/null 2>&1 && mv z.zpaq '{out}'"], \
             ["sh", "-c", "cd '{dir}' && rm f && mv '{out}' z.zpaq && zpaq x z.zpaq -t1 "
@@ -227,7 +236,7 @@ def cmd_run(args):
         raise SystemExit("run needs the name of the CSV to write")
     jobs = [(e, p, *t) for e, p in present(args.group) for t in tools(e)]
     order = {(j[0]["name"], j[2]): i for i, j in enumerate(jobs)}
-    jobs.sort(key=lambda j: -j[0]["bytes"] * (10 if "-x" in j[2] or "mp3" in j[2] else 1))
+    jobs.sort(key=lambda j: -j[0]["bytes"] * (10 if "-x" in j[2] or j[2][-3:] in ("mp3", "jpg", "zip") else 1))
     with ThreadPoolExecutor(args.jobs) as pool:
         rows = sorted(pool.map(measure, jobs), key=lambda r: order[r["name"], r["tool"]])
     with open(args.path, "w", newline="") as f:

@@ -18,7 +18,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { P_END, P_JPEG, P_DEFLATE, P_ZLIB, P_IDAT };   /* P_ZLIB: a checksum follows */
+enum {
+    P_END, P_JPEG,
+    /* A deflate stream: on its own; with its Adler-32 behind it; with its CRC-32
+     * and size behind it; as a zip entry, whose header in front holds the CRC-32
+     * and both sizes; as one that has them behind it. */
+    P_DEFLATE, P_ZLIB, P_GZIP, P_ZIP, P_ZIPLATE,
+    P_IDAT,
+    P_INDEX,                   /* lines of a zip's directory, which repeat its headers */
+    P_KINDS
+};
 
 #define MAX_DEPTH  6
 #define MAX_CHUNKS 65536
@@ -42,6 +51,8 @@ typedef struct {
     size_t     budget;         /* bytes that may still be unfolded */
     size_t     total;          /* size of the block, for sizing models */
     size_t     wasted;         /* bytes read in vain, looking for streams */
+    /* what a small archive could otherwise ask for without end; see within() */
+    size_t     blocks, walked;
     cm_ac_t    ac;
     jpgc_model_t *jm;
     dflc_model_t *dm;
@@ -74,7 +85,73 @@ static uint32_t adler32(const uint8_t *p, size_t n) {
     }
     return b << 16 | a;
 }
+static uint32_t le32(const uint8_t *p) { return (uint32_t)p[3] << 24 | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0]; }
+static uint32_t le16(const uint8_t *p) { return (uint32_t)p[1] << 8 | p[0]; }
+static void put_le32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 static void put_be32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
+
+/* Adds to a running total unless it gets out of proportion to the block. */
+static int within(const pk_t *k, size_t *sum, size_t more) {
+    size_t max = k->total * 2 + ((size_t)4 << 20);
+    if (more > max || *sum > max - more) return 0;
+    *sum += more;
+    return 1;
+}
+
+/* ---------------- what containers say about their contents ---------------- */
+
+/* The bytes behind a stream of `used` bytes that holds these n. */
+static size_t trailer(int kind, const uint8_t *p, size_t n, size_t used, uint8_t t[16]) {
+    if (kind == P_ZLIB) { put_be32(t, adler32(p, n)); return 4; }
+    if (kind == P_GZIP) { put_le32(t, pp_crc32(0, p, n)); put_le32(t + 4, (uint32_t)n); return 8; }
+    if (kind != P_ZIPLATE) return 0;
+    memcpy(t, "PK\7\10", 4);
+    put_le32(t + 4, pp_crc32(0, p, n)); put_le32(t + 8, (uint32_t)used); put_le32(t + 12, (uint32_t)n);
+    return 16;
+}
+
+#define ZIP_SUMS 14            /* where a header keeps them, 12 bytes in all */
+static void zip_sums(uint8_t f[12], const uint8_t *p, size_t n, size_t used) {
+    put_le32(f, pp_crc32(0, p, n)); put_le32(f + 4, (uint32_t)used); put_le32(f + 8, (uint32_t)n);
+}
+
+/* The header of the entry whose data starts at `at`: the nearest that says so. */
+#define NOWHERE (~(size_t)0)
+static size_t zip_header(const uint8_t *p, size_t at) {
+    for (size_t d = 30; d <= at && d < 1024; d++) {
+        const uint8_t *h = p + at - d;
+        if (h[0] == 'P' && h[1] == 'K' && h[2] == 3 && h[3] == 4 && 30 + le16(h + 26) + le16(h + 28) == d) return at - d;
+    }
+    return NOWHERE;
+}
+
+/* Reads the sums of the entry at *at, moves *at behind it. -1 if there is none. */
+static int zip_entry(const uint8_t *p, size_t end, size_t *at, uint8_t f[12]) {
+    if (*at > end || end - *at < 30 || memcmp(p + *at, "PK\3\4", 4)) return -1;
+    const uint8_t *h = p + *at;
+    size_t head = 30 + (size_t)le16(h + 26) + le16(h + 28), size = le32(h + 18);
+    if (head > end - *at) return -1;
+    size_t from = *at + head;
+    if (!(h[6] & 8)) {
+        if (size > end - from) return -1;
+        memcpy(f, h + ZIP_SUMS, 12);
+        *at = from + size;
+        return 0;
+    }
+    for (size_t q = from; end - q >= 16; q++)
+        if (p[q] == 'P' && p[q + 1] == 'K' && p[q + 2] == 7 && p[q + 3] == 8 && le32(p + q + 8) == (uint32_t)(q - from)) {
+            memcpy(f, p + q + 4, 12);
+            *at = q + 16;
+            return 0;
+        }
+    return -1;
+}
+
+static size_t zip_line(const uint8_t *p, size_t n) {   /* length of a line of the directory */
+    if (n < 46 || memcmp(p, "PK\1\2", 4)) return 0;
+    size_t l = 46 + (size_t)le16(p + 28) + le16(p + 30) + le16(p + 32);
+    return l <= n ? l : 0;
+}
 
 static void free_pk(pk_t *k) {
     free(k->plan.p); free(k->text.p); free(k->noise.p); free(k->seg);
@@ -141,7 +218,7 @@ static size_t try_jpeg(pk_t *k, const uint8_t *p, size_t from, size_t at, size_t
     jpg_buf_t head = {0}, side = {0};
     size_t used = jpg_read(&j, p + at, n - at, &head, &side);
     if (used) {
-        if (used < MIN_JPEG + head.n || head.n > k->budget) used = 0;
+        if (used < MIN_JPEG + head.n || head.n > k->budget || !within(k, &k->blocks, jpg_blocks(&j))) used = 0;
         else {
             k->budget -= head.n;
             lead_in(k, p, from, at, shape, P_JPEG);
@@ -157,31 +234,71 @@ static size_t try_jpeg(pk_t *k, const uint8_t *p, size_t from, size_t at, size_t
     return used;
 }
 
-/* A zlib header proves little, and data of any kind can pass for a stream with
- * the fixed codes. The checksum at the end is what tells. */
-enum { SUM_NONE, SUM_MUST, SUM_MAY };
-
-static size_t try_deflate(pk_t *k, const uint8_t *p, size_t from, size_t at, size_t n, int wbits, size_t min,
-                          int depth, shape_t shape, shape_t inner, int sum) {
+/* `kind` is the most to be hoped for. If it does not come true, the stream is
+ * taken for what it is, or with `sure` not at all: a zlib header proves little,
+ * and data of any sort can pass for a stream with the fixed codes, so there the
+ * checksum is what tells. */
+static size_t try_deflate(pk_t *k, const uint8_t *p, size_t from, size_t at, size_t n, int wbits,
+                          int depth, shape_t shape, shape_t inner, int kind, int sure) {
     dfl_t d;
     if (k->wasted > k->total * 8 + (1 << 24)) return 0;
-    size_t used = dfl_read(&d, p + at, n - at, k->budget), work = d.work;
-    int zlib = used && sum && n - at - used >= 4 && adler32(d.plain, d.n) == be32(p + at + used);
-    if (sum == SUM_MUST && !zlib) used = 0;
-    if (used < min || d.n < min) used = 0;
+    size_t used = dfl_read(&d, p + at, n - at, k->budget), work = d.work, nt = 0;
+    uint8_t t[16], *lead = NULL;
+    if (used < MIN_STREAM || d.n < MIN_STREAM) used = 0;
     /* a distance beyond the window the header promised */
     for (size_t i = 0; i < d.ntok && used; i++) if (DFL_DST(d.tok[i]) > 1 << wbits) used = 0;
     if (used) {
+        nt = trailer(kind, d.plain, d.n, used, t);
+        if (nt > n - at - used || memcmp(t, p + at + used, nt)) { nt = 0; kind = P_DEFLATE; }
+        if (sure && !nt) used = 0;
+        if (kind == P_ZIP) {
+            size_t h = zip_header(p, at);
+            zip_sums(t, d.plain, d.n, used);
+            kind = P_DEFLATE;
+            if (h != NOWHERE && h >= from && !memcmp(t, p + h + ZIP_SUMS, 12) && (lead = malloc(at - from))) {
+                memcpy(lead, p + from, at - from);
+                memset(lead + (h - from) + ZIP_SUMS, 0, 12);
+                if (zip_header(lead, at - from) == h - from) kind = P_ZIP;
+            }
+        }
+    }
+    if (used) {
         k->budget -= d.n;
-        lead_in(k, p, from, at, shape, zlib ? P_ZLIB : P_DEFLATE);
+        if (kind == P_ZIP) lead_in(k, lead, 0, at - from, shape, kind);
+        else lead_in(k, p, from, at, shape, kind);
         jpg_put_num(&k->plan, used); jpg_put_num(&k->plan, d.n); jpg_put_num(&k->plan, (uint64_t)wbits);
         if (inner.stride > 4 && d.n % (size_t)inner.stride) inner = plain;
         take_apart(k, d.plain, d.n, depth + 1, inner);
         if (!k->dm) k->dm = dflc_new();
         if (!k->dm || dflc_encode(k->dm, &k->ac, &d, wbits)) k->bad = 1;
     } else k->wasted += work;
+    free(lead);
     dfl_free(&d);
-    return used && zlib ? used + 4 : used;
+    return used ? used + nt : 0;
+}
+
+/* The directory at the end of a zip whose first entry is at `first`. */
+static size_t try_index(pk_t *k, const uint8_t *p, size_t from, size_t at, size_t n, size_t first, shape_t shape) {
+    size_t q = at, e = first, count = 0, l, before = k->walked;
+    if (n - at < 46 || first >= at || !within(k, &k->walked, at - first)) return 0;
+    uint32_t start = le32(p + at + 42);
+    uint8_t *t = malloc(n - at), f[12];
+    if (!t) return 0;
+    while ((l = zip_line(p + q, n - q)) != 0) {
+        size_t here = e;
+        if (zip_entry(p, at, &e, f) || memcmp(f, p + q + 16, 12) || le32(p + q + 42) != start + (uint32_t)(here - first)) break;
+        memcpy(t + (q - at), p + q, l);
+        memset(t + (q - at) + 16, 0, 12);
+        memset(t + (q - at) + 42, 0, 4);
+        q += l; count++;
+    }
+    if (count) {
+        lead_in(k, p, from, at, shape, P_INDEX);
+        jpg_put_num(&k->plan, at - first); jpg_put_num(&k->plan, start); jpg_put_num(&k->plan, count);
+        add_text(k, t, q - at, shape);
+    } else { k->walked = before; k->wasted += at - first; }
+    free(t);
+    return q - at;
 }
 
 static int zlib_header(const uint8_t *p) {
@@ -221,7 +338,7 @@ static size_t try_idat(pk_t *k, const uint8_t *p, size_t from, size_t at, size_t
 }
 
 static void take_apart(pk_t *k, const uint8_t *p, size_t n, int depth, shape_t shape) {
-    size_t from = 0, i = 0;
+    size_t from = 0, i = 0, first = NOWHERE;         /* first entry of the zip we are in */
     shape_t rows = plain;                            /* of the PNG we are in */
     shape_t inside = shape;                          /* what the zlib stream of IDAT holds */
     if (depth > 0 && n > 3 && p[0] == 0xFF && p[1] == 0xD8) i = 2;     /* markers: not again */
@@ -234,10 +351,17 @@ static void take_apart(pk_t *k, const uint8_t *p, size_t n, int depth, shape_t s
         case 0xFF:
             if (s[1] == 0xD8 && s[2] == 0xFF) used = try_jpeg(k, p, from, i, n, depth, shape);
             break;
-        case 'P':                                    /* zip, a local file header */
-            if (s[1] == 'K' && s[2] == 3 && s[3] == 4 && n - i > 30 && s[8] == 8 && s[9] == 0) {
-                skip = 30 + (size_t)(s[26] | s[27] << 8) + (size_t)(s[28] | s[29] << 8);
-                if (skip < n - i) used = try_deflate(k, p, from, i + skip, n, 15, MIN_STREAM, depth, shape, plain, SUM_NONE);
+        case 'P':
+            if (s[1] != 'K' || n - i < 46) break;
+            if (s[2] == 3 && s[3] == 4) {            /* zip: header of an entry */
+                if (first == NOWHERE) first = i;
+                skip = 30 + (size_t)le16(s + 26) + le16(s + 28);
+                if (s[8] == 8 && s[9] == 0 && skip < n - i)
+                    used = try_deflate(k, p, from, i + skip, n, 15, depth, shape, plain, s[6] & 8 ? P_ZIPLATE : P_ZIP, 0);
+            } else if (s[2] == 1 && s[3] == 2 && first != NOWHERE) {
+                skip = 0;
+                if (k->wasted <= k->total * 8 + (1 << 24)) used = try_index(k, p, from, i, n, first, shape);
+                first = NOWHERE;
             }
             break;
         case 0x1F:                                   /* gzip */
@@ -248,7 +372,7 @@ static void take_apart(pk_t *k, const uint8_t *p, size_t n, int depth, shape_t s
                     if (s[3] & f) { while (q < n && p[q]) q++; q++; }
                 if (s[3] & 2) q += 2;
                 skip = q - i;
-                if (q < n) used = try_deflate(k, p, from, q, n, 15, MIN_STREAM, depth, shape, plain, SUM_NONE);
+                if (q < n) used = try_deflate(k, p, from, q, n, 15, depth, shape, plain, P_GZIP, 0);
             }
             break;
         case 0x89:
@@ -270,8 +394,8 @@ static void take_apart(pk_t *k, const uint8_t *p, size_t n, int depth, shape_t s
         default:
             if ((s[0] & 15) == 8 && zlib_header(s)) {
                 skip = 2;
-                used = try_deflate(k, p, from, i + 2, n, (s[0] >> 4) + 8, MIN_STREAM, depth, shape,
-                                   idat && !i ? inside : plain, idat && !i ? SUM_MAY : SUM_MUST);
+                used = try_deflate(k, p, from, i + 2, n, (s[0] >> 4) + 8, depth, shape,
+                                   idat && !i ? inside : plain, P_ZLIB, !(idat && !i));
             }
         }
         if (used) { i += skip + used; from = i; }
@@ -347,30 +471,54 @@ static int put_together(pk_t *k, uint8_t *out, size_t n, int depth) {
         if (raw) memcpy(out + at, k->tp, raw);
         k->tp += raw; at += raw;
         if (at == n && raw) return 0;
-        if (num(k, &kind, P_IDAT)) return -1;
+        if (num(k, &kind, P_KINDS - 1)) return -1;
         if (kind == P_END) return at == n ? 0 : -1;
         uint8_t *t = NULL;
         int rc = -1;
         if (kind == P_JPEG) {
             size_t ns;
-            if (num(k, &used, n - at) || num(k, &inner, k->budget) || num(k, &ns, (size_t)(k->pend - k->pp))) return -1;
+            if (num(k, &used, n - at) || num(k, &inner, k->budget) || num(k, &ns, (size_t)(k->pend - k->pp)) ||
+                used < MIN_JPEG) return -1;
             const uint8_t *side = k->pp;
             k->pp += ns;
             if (!(t = build(k, inner, depth + 1))) return -1;
             jpg_t j;
             if (!k->jm) k->jm = jpgc_new(k->total);
-            if (k->jm && !jpg_layout(&j, t, inner, jpg_block_limit(n - at)) && !jpgc_code(k->jm, &k->ac, &j))
+            if (k->jm && !jpg_layout(&j, t, inner, jpg_block_limit(n - at)) &&
+                within(k, &k->blocks, jpg_blocks(&j)) && !jpgc_code(k->jm, &k->ac, &j))
                 rc = jpg_write(&j, t, inner, side, ns, out + at, used) == used ? 0 : -1;
             jpg_free(&j);
-        } else if (kind == P_DEFLATE || kind == P_ZLIB) {
+        } else if (kind == P_INDEX) {
+            size_t back, start, count, e;
+            if (num(k, &back, at) || num(k, &start, 0xFFFFFFFFu) || num(k, &count, (n - at) / 46) || !count ||
+                !within(k, &k->walked, back)) return -1;
+            e = at - back;
+            for (used = 0; count--; ) {
+                size_t l = zip_line(k->tp, (size_t)(k->tend - k->tp)), here = e;
+                uint8_t *o = out + at + used;
+                if (!l || l > n - at - used) return -1;
+                memcpy(o, k->tp, l);
+                if (zip_entry(out, at, &e, o + 16)) return -1;
+                put_le32(o + 42, (uint32_t)start + (uint32_t)(here - (at - back)));
+                k->tp += l; used += l;
+            }
+            rc = 0;
+        } else if (kind != P_IDAT) {
             size_t wbits;
-            if (num(k, &used, n - at) || num(k, &inner, k->budget) || num(k, &wbits, 15) || wbits < 9) return -1;
+            if (num(k, &used, n - at) || num(k, &inner, k->budget) || num(k, &wbits, 15) || wbits < 9 ||
+                used < MIN_STREAM) return -1;
             if (!(t = build(k, inner, depth + 1))) return -1;
             if (!k->dm) k->dm = dflc_new();
             if (k->dm) rc = dflc_decode(k->dm, &k->ac, t, inner, (int)wbits, out + at, used);
-            if (!rc && kind == P_ZLIB) {
-                if (n - at - used < 4) rc = -1;
-                else { put_be32(out + at + used, adler32(t, inner)); used += 4; }
+            if (!rc && kind == P_ZIP) {
+                size_t h = zip_header(out, at);
+                if (h == NOWHERE) rc = -1; else zip_sums(out + h + ZIP_SUMS, t, inner, used);
+            }
+            if (!rc) {
+                uint8_t f[16];
+                size_t nt = trailer((int)kind, t, inner, used, f);
+                if (nt > n - at - used) rc = -1; else memcpy(out + at + used, f, nt);
+                used += nt;
             }
         } else {
             size_t count, l = 0;

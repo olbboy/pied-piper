@@ -302,7 +302,7 @@ static int code_plane(jpgc_model_t *m, plane_t *p) {
 
             /* what is known so far of this block's own edges, in Q3 */
             int32_t top[2][8] = {{0}}, left[2][8] = {{0}};
-            int count[3] = {0}, sumabs = 0, seen = 0;
+            int count[3] = {0}, sumabs = 0;
             uint8_t *nz = p->nz + 3 * at;
             int32_t f[64][NFIT];
             uint8_t idle[64];
@@ -410,7 +410,6 @@ static int code_plane(jpgc_model_t *m, plane_t *p) {
                             left[l][v] += (d * ew[0][l][u]) >> 9;
                         }
                     } else if (dec) c[z] = 0;
-                    seen++;
                     /* the estimate learns from what came */
                     int64_t pw = 1024;
                     for (int a = 0; a < NLEV; a++) pw += (int64_t)lx[a] * lx[a];

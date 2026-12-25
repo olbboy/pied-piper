@@ -1,0 +1,38 @@
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -qy ffmpeg
+      - run: make CC=${{ matrix.cc }} CFLAGS="-O2 -std=c99 -Wall -Wextra -Werror -pthread"
+      - run: make CC=${{ matrix.cc }} test
+  damage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -qy ffmpeg
+      - run: make test-fuzz
+  fuzz:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -qy ffmpeg clang-18 libclang-rt-18-dev
+      - run: make -j4 fuzz FUZZ_CC=clang-18 FUZZ_SECONDS=240
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: what-the-fuzzers-found
+          path: |
+            crash-*
+            timeout-*
+            oom-*
