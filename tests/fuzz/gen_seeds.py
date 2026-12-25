@@ -31,7 +31,8 @@ cases = []
 for name, size, plain, best in (("text.txt", 3000, 1, 4), ("records.bin", 3000, 1, 4),
                                 ("random.bin", 400, 1, 4), ("walk.f64", 4000, 0, 3),
                                 ("rows.f64", 4000, 0, 3), ("gaps.f64", 4000, 0, 3),
-                                ("special.f64", 800, 0, 3), ("jumps.f64", 2400, 0, 3),
+                                ("special.f64", 800, 0, 3), ("negzero.f64", 2400, 0, 3),
+                                ("jumps.f64", 2400, 0, 3),
                                 ("full.f64", 1600, 0, 3)):
     cases.append((name, open(os.path.join(fx, name), "rb").read()[:size], plain, best))
 cases.append(("clip", small, 2, 5))

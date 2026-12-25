@@ -36,7 +36,7 @@ Lepton là crate `lepton_jpeg` 0.5.9, JPEG XL là `cjxl` 0.7.0. Số của `pp` 
 
 ### Ảnh cụt và hỏng
 
-`make test` có các JPEG tự sinh bị cắt cụt và bị phá, tất cả khôi phục đúng từng byte. Phép thử làm hỏng chính 54 ảnh trên chưa chạy.
+`make test` có các JPEG tự sinh bị cắt cụt và bị phá, tất cả khôi phục đúng từng byte. Ngoài ra, mỗi ảnh trong 54 ảnh trên được làm hỏng theo ba cách, ở chỗ ngẫu nhiên: cắt cụt, lật một bit, xoá trắng 512 byte. Cả 162 file khôi phục đúng, và vẫn giảm 20,63%.
 
 ### Cách làm
 

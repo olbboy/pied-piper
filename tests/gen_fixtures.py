@@ -36,6 +36,9 @@ for i in range(4000):
 put("rows.f64", f64(rows))
 put("gaps.f64", f64([float("nan") if rng.random() < 0.05 else x for x in walk]))
 put("special.f64", f64([float("nan"), float("inf"), -0.0, 0.0, 5e-324, 1.7e308, -1.0] * 700))
+# decimals around zero: some of them round to -0.0, which == takes for 0.0
+zero = random.Random(5)
+put("negzero.f64", f64([round(zero.gauss(0, 0.05), 2) for _ in range(6000)]))
 # integers at the edge of what a double holds, so differences are as large as
 # they get
 put("huge.f64", f64([float(rng.choice((-1, 1)) * rng.randint(2**60, 2**62)) for _ in range(3000)]))
