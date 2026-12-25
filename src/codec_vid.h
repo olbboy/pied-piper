@@ -86,4 +86,13 @@ size_t vid_encode(vid_scratch_t *s, const uint8_t *in, size_t n,
 int vid_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n,
                const vid_geom_t *g);
 
+/* The motion search on its own, for codec_vidx.c: one vector per macroblock, and
+ * the previous frame moved along them. */
+int    vid_mb_cols(const vid_geom_t *g);
+size_t vid_mb_count(const vid_geom_t *g);
+void   vid_motion_field(const uint8_t *cur, const uint8_t *prev,
+                        const vid_geom_t *g, vid_mv_t *mvs);
+void   vid_motion_predict(uint8_t *out, const uint8_t *prev,
+                          const vid_geom_t *g, const vid_mv_t *mvs);
+
 #endif /* PP_CODEC_VID_H */

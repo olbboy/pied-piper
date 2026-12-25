@@ -65,4 +65,10 @@ size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap);
 /* Decode exactly n samples. Returns 0 on success, -1 on malformed input. */
 int ts_decode_f64(const uint8_t *in, size_t inlen, double *out, size_t n);
 
+/* The integer behind each decimal sample, for codec_tsx.c. exc[i] marks the
+ * samples that have none at the chosen scale 10^k; q[i] then repeats the last
+ * good value. Returns 0 if the data is not decimal-quantised. */
+int    ts_to_int(const double *s, size_t n, int64_t *q, uint8_t *exc, int *k, size_t *nexc);
+double ts_from_int(int64_t q, int k);
+
 #endif /* PP_CODEC_TS_H */

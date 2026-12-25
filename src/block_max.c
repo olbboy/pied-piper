@@ -1,0 +1,81 @@
+/* block_max.c — see block_max.h. */
+#include "block_max.h"
+#include "cm.h"
+#include "codec_cm.h"
+#include "codec_mp3.h"
+#include "codec_ts.h"
+#include "codec_tsx.h"
+#include "codec_vidx.h"
+#include <stdlib.h>
+#include <string.h>
+
+/* On disk: never renumber. */
+enum { M_RAW, M_TS, M_CM, M_TSX, M_VID, M_VIDX, M_MP3 };
+
+void bm_init(void) { cm_init(); mp3c_init(); }
+
+typedef struct { uint8_t *best, *spare; size_t len; } race_t;
+
+static void offer(race_t *r, int method, size_t len) {
+    if (len == 0 || len + 1 >= r->len) return;
+    r->spare[0] = (uint8_t)method;
+    uint8_t *t = r->best; r->best = r->spare; r->spare = t;
+    r->len = len + 1;
+}
+
+size_t bm_encode(int codec, const uint8_t *in, size_t n, const vid_geom_t *g,
+                 vid_scratch_t *vs, uint8_t *out, size_t cap) {
+    if (cap < n + 1) return 0;
+    /* A codec's own fallback may need a few bytes more than the block. */
+    size_t room = n + 64;
+    uint8_t *a = malloc(room + 1), *b = malloc(room + 1);
+    if (!a || !b) { free(a); free(b); return 0; }
+    race_t r = {a, b, n + 1};
+    int stored = 1;                           /* until something beats it */
+#define TRY(method, call) do { size_t was = r.len; uint8_t *to = r.spare + 1; \
+        offer(&r, method, (call)); if (r.len < was) stored = 0; } while (0)
+    switch (codec) {
+    case CODEC_TS:
+        TRY(M_TS, ts_encode_f64((const double *)(const void *)in, n / 8, to, room));
+        TRY(M_TSX, tsx_encode_f64((const double *)(const void *)in, n / 8, to, room));
+        /* not decimal underneath: bytes with a period of eight, then */
+        if (stored || r.best[0] != M_TSX) TRY(M_CM, cmc_encode(in, n, to, room));
+        break;
+    case CODEC_VID:
+        TRY(M_VID, vid_encode(vs, in, n, g, to, room));
+        TRY(M_VIDX, vidx_encode(in, n, g, to, room));
+        break;
+    case CODEC_MP3:
+        TRY(M_MP3, mp3c_encode(in, n, to, room));
+        if (stored) TRY(M_CM, cmc_encode(in, n, to, room));
+        break;
+    default:
+        TRY(M_CM, cmc_encode(in, n, to, room));
+    }
+#undef TRY
+    if (stored) { out[0] = M_RAW; memcpy(out + 1, in, n); }
+    else memcpy(out, r.best, r.len);
+    free(a); free(b);
+    return r.len;
+}
+
+int bm_decode(int codec, const uint8_t *in, size_t inlen, uint8_t *out, size_t n,
+              const vid_geom_t *g) {
+    if (inlen < 1) return n == 0 ? 0 : -1;
+    int method = in[0];
+    in++; inlen--;
+    if (codec == CODEC_TS && n % 8) return -1;
+    switch (method) {
+    case M_RAW:
+        if (inlen != n) return -1;
+        memcpy(out, in, n);
+        return 0;
+    case M_CM:   return cmc_decode(in, inlen, out, n);
+    case M_TS:   return codec == CODEC_TS ? ts_decode_f64(in, inlen, (double *)(void *)out, n / 8) : -1;
+    case M_TSX:  return codec == CODEC_TS ? tsx_decode_f64(in, inlen, (double *)(void *)out, n / 8) : -1;
+    case M_VID:  return codec == CODEC_VID ? vid_decode(in, inlen, out, n, g) : -1;
+    case M_VIDX: return codec == CODEC_VID ? vidx_decode(in, inlen, out, n, g) : -1;
+    case M_MP3:  return codec == CODEC_MP3 ? mp3c_decode(in, inlen, out, n) : -1;
+    }
+    return -1;
+}

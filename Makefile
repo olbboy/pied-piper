@@ -1,11 +1,12 @@
 CC      ?= cc
 CFLAGS  ?= -O2 -std=c99 -Wall -Wextra -pthread
 LDLIBS  ?= -lm
-SRC      = src/pp_main.c src/codec_ts.c src/codec_lz.c src/codec_vid.c
+SRC      = src/pp_main.c src/codec_ts.c src/codec_lz.c src/codec_vid.c \
+           src/block_max.c src/cm.c src/codec_cm.c src/codec_tsx.c src/codec_vidx.c \
+           src/codec_mp3.c src/mp3_parse.c src/mp3_predict.c
 BIN      = pp
 
-$(BIN): $(SRC) src/bitio.h src/crc32.h src/huffman.h src/y4m.h \
-       src/codec_ts.h src/codec_lz.h src/codec_vid.h
+$(BIN): $(SRC) $(wildcard src/*.h)
 	$(CC) $(CFLAGS) -o $(BIN) $(SRC) $(LDLIBS)
 
 .PHONY: test test-heavy corpus demo demo-video clean

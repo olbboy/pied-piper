@@ -21,6 +21,11 @@
  * The vid codec stores only pixel payloads in its blocks; the text header and
  * the per-frame "FRAME\n" markers of a Y4M file live in the meta section and
  * are regenerated on decode, so they cost nothing per frame.
+ *
+ * Version 3 is the same layout with one difference: every payload starts with a
+ * byte naming its method (block_max.h). It is written only when -x or the mp3
+ * codec asks for methods that version 2 readers do not know, so files made
+ * without them are byte for byte what they always were.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,17 +41,22 @@
 #include "codec_lz.h"
 #include "codec_vid.h"
 #include "y4m.h"
+#include "block_max.h"
+#include "codec_mp3.h"
 
 #define PP_MAGIC   0x4F4D5050u /* "PPMO" */
 #define PP_VERSION 2
-#define CODEC_TS   1
-#define CODEC_LZ   2
-#define CODEC_VID  3
+#define PP_VERSION_MAX 3   /* per-block methods: -x, mp3 */
+#define CODEC_AUTO 0       /* never stored */
 #define HDR_SIZE   32
 #define MAX_THREADS 64
 
 #define TS_BLOCK_BYTES  (512u * 1024u)  /* 64Ki f64 samples */
 #define LZ_BLOCK_BYTES  (1024u * 1024u)
+/* A model starts every block knowing nothing, and a mixing model has more to
+ * learn, so its blocks are larger. -b trades the other way. */
+#define MAX_BLOCK_BYTES (4u * 1024u * 1024u)
+#define BLOCK_BYTES_LIMIT (64u * 1024u * 1024u)
 /* A vid block is a group of frames. More frames per block means more of them
  * can use temporal prediction (only the first must be spatial), which on real
  * 1080p footage moved the ratio from 6.8x at one frame per block to 11.6x at
@@ -60,6 +70,7 @@
 
 typedef struct {
     int      codec;
+    int      max;                 /* version 3 payloads */
     int      nthreads;
     int      nslots;              /* slots actually filled this wave */
     uint32_t block_bytes;
@@ -113,7 +124,12 @@ static void *wave_compress(void *p) {
         const uint8_t *src = slot_plain(w, s);
         uint64_t len = w->plain_len[s];
         size_t r;
-        if (w->codec == CODEC_TS) {
+        if (w->max) {
+            w->crc[s] = w->codec == CODEC_VID ? vid_block_crc(w, src, len)
+                                              : pp_crc32(0, src, len);
+            r = bm_encode(w->codec, src, len, &w->geom, &w->vid[a->tid],
+                          slot_coded(w, s), w->slot_cap);
+        } else if (w->codec == CODEC_TS) {
             w->crc[s] = pp_crc32(0, src, len);
             r = ts_encode_f64((const double *)src, len / 8, slot_coded(w, s), w->slot_cap);
         } else if (w->codec == CODEC_LZ) {
@@ -136,7 +152,9 @@ static void *wave_decompress(void *p) {
         uint8_t *dst = slot_plain(w, s);
         uint64_t len = w->plain_len[s];
         int rc;
-        if (w->codec == CODEC_TS)
+        if (w->max)
+            rc = bm_decode(w->codec, slot_coded(w, s), w->coded_len[s], dst, len, &w->geom);
+        else if (w->codec == CODEC_TS)
             rc = ts_decode_f64(slot_coded(w, s), w->coded_len[s], (double *)dst, len / 8);
         else if (w->codec == CODEC_LZ)
             rc = lz_decode(slot_coded(w, s), w->coded_len[s], dst, len);
@@ -166,12 +184,14 @@ static int wave_run(wave_t *w, void *(*fn)(void *)) {
     return w->error ? -1 : 0;
 }
 
-static int wave_alloc(wave_t *w, int codec, int nthreads, uint32_t block_bytes) {
+static int wave_alloc(wave_t *w, int codec, int max, int nthreads, uint32_t block_bytes) {
     memset(w, 0, sizeof *w);
     w->codec = codec;
+    w->max = max;
     w->nthreads = nthreads;
     w->block_bytes = block_bytes;
-    w->slot_cap = (uint32_t)(codec == CODEC_TS  ? ts_max_comp_size(block_bytes / 8)
+    w->slot_cap = (uint32_t)(max ? bm_max_size(block_bytes)
+                           : codec == CODEC_TS  ? ts_max_comp_size(block_bytes / 8)
                            : codec == CODEC_VID ? vid_max_comp_size(block_bytes)
                                                 : lz_max_comp_size(block_bytes));
     w->plain = malloc((size_t)nthreads * block_bytes);
@@ -182,7 +202,7 @@ static int wave_alloc(wave_t *w, int codec, int nthreads, uint32_t block_bytes) 
 
 /* Only the compress path needs per-worker working buffers. */
 static int wave_alloc_scratch(wave_t *w) {
-    if (w->codec == CODEC_TS) return 0;
+    if (w->codec == CODEC_TS || (w->max && w->codec != CODEC_VID)) return 0;
     for (int t = 0; t < w->nthreads; t++) {
         int rc = (w->codec == CODEC_LZ)
                ? lz_scratch_init(&w->lz[t], w->block_bytes)
@@ -232,6 +252,11 @@ static int file_size(const char *path, uint64_t *out) {
     return 0;
 }
 
+static int same_file(const char *a, const char *b) {
+    struct stat x, y;
+    return stat(a, &x) == 0 && stat(b, &y) == 0 && x.st_dev == y.st_dev && x.st_ino == y.st_ino;
+}
+
 static void report(const char *what, const char *inp, const char *outp,
                    uint64_t in_bytes, uint64_t out_bytes, double ms,
                    const char *extra) {
@@ -276,13 +301,66 @@ static int vid_meta_read(const uint8_t *buf, uint32_t len, y4m_info_t *y) {
 
 /* ---------------- compress ---------------- */
 
-static int cmd_compress(const char *inp, const char *outp, int codec,
-                        const char *geom_spec, int nthreads, int quiet) {
+static const char *codec_name(int codec) {
+    return codec == CODEC_TS ? "ts" : codec == CODEC_LZ ? "lz"
+         : codec == CODEC_VID ? "vid" : "mp3";
+}
+
+/* No -k given: look at the file. Content decides where content can tell, and a
+ * bare array of doubles, which looks like nothing, goes by its name. */
+static int detect_codec(FILE *f, const char *path) {
+    uint8_t *b = malloc(1 << 20);
+    size_t n = b ? fread(b, 1, 1 << 20, f) : 0;
+    int codec = CODEC_LZ;
+    y4m_info_t y;
+    rewind(f);
+    if (n >= 9 && !memcmp(b, "YUV4MPEG2", 9)) {
+        uint64_t size = 0;
+        if (y4m_parse(f, &y) == 0 && file_size(path, &size) == 0) {
+            uint64_t stride = vid_frame_bytes(&y.geom) + y.marker_len;
+            uint64_t body = size - y.hdr_len;
+            /* anything the vid codec would refuse stays with lz */
+            if (body && body % stride == 0 && n >= y.hdr_len + Y4M_MARKER_LEN &&
+                !memcmp(b + y.hdr_len, Y4M_MARKER, Y4M_MARKER_LEN)) codec = CODEC_VID;
+        }
+        rewind(f);
+    } else if (mp3c_probe(b, n) >= 8) {
+        codec = CODEC_MP3;
+    } else {
+        const char *dot = strrchr(path, '.');
+        if (dot && !strcmp(dot, ".f64")) codec = CODEC_TS;
+    }
+    free(b);
+    return codec;
+}
+
+typedef struct {
+    int codec;                  /* CODEC_*, or CODEC_AUTO */
+    int max;                    /* -x: smallest output, slowly */
+    int verify;                 /* read the result back; -1 = the codec's default */
+    uint32_t block_bytes;       /* -b, or 0 */
+    const char *geom_spec;
+    int nthreads, quiet;
+} opts_t;
+
+static int read_archive(const char *inp, const char *outp, const char *refp,
+                        int nthreads, int quiet, const char *what);
+
+static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
+    int codec = o->codec, max = o->max, nthreads = o->nthreads;
+    const char *geom_spec = o->geom_spec;
     uint64_t orig = 0;
     if (file_size(inp, &orig) != 0) { fprintf(stderr, "pp: cannot stat %s\n", inp); return 1; }
 
     FILE *fi = fopen(inp, "rb");
     if (!fi) { fprintf(stderr, "pp: cannot open %s\n", inp); return 1; }
+
+    if (codec == CODEC_AUTO) codec = detect_codec(fi, inp);
+    if (codec == CODEC_MP3) max = 1;
+    if (o->block_bytes && (!max || codec == CODEC_VID)) {
+        fprintf(stderr, "pp: -b applies to -x and -k mp3 only, and not to video\n");
+        fclose(fi); return 2;
+    }
 
     y4m_info_t y4m;
     uint8_t meta[VID_META_FIXED + Y4M_MAX_HDR];
@@ -327,7 +405,10 @@ static int cmd_compress(const char *inp, const char *outp, int codec,
         usable = nframes * fb;                     /* payload only, markers elided */
         meta_len = vid_meta_write(&y4m, meta);
     } else {
-        block_bytes = codec == CODEC_TS ? TS_BLOCK_BYTES : LZ_BLOCK_BYTES;
+        block_bytes = o->block_bytes ? o->block_bytes : max ? MAX_BLOCK_BYTES
+                    : codec == CODEC_TS ? TS_BLOCK_BYTES : LZ_BLOCK_BYTES;
+        /* one short block instead of a buffer nobody fills */
+        if (max && orig < block_bytes) block_bytes = orig < 8 ? 8 : (uint32_t)((orig + 7) / 8 * 8);
         tail = codec == CODEC_TS ? (uint32_t)(orig % 8) : 0;
         usable = orig - tail;
     }
@@ -339,11 +420,16 @@ static int cmd_compress(const char *inp, const char *outp, int codec,
     }
     uint32_t nblocks = (uint32_t)nblocks64;
 
+    uint64_t probe;
+    if (file_size(outp, &probe) == 0 && same_file(inp, outp)) {
+        fprintf(stderr, "pp: input and output are the same file\n");
+        fclose(fi); return 1;
+    }
     FILE *fo = fopen(outp, "wb+");
     if (!fo) { fprintf(stderr, "pp: cannot write %s\n", outp); fclose(fi); return 1; }
 
     wave_t w;
-    if (wave_alloc(&w, codec, nthreads, block_bytes) != 0) {
+    if (wave_alloc(&w, codec, max, nthreads, block_bytes) != 0) {
         fprintf(stderr, "pp: out of memory for wave buffers\n");
         fclose(fi); fclose(fo); remove(outp); return 1;
     }
@@ -359,7 +445,7 @@ static int cmd_compress(const char *inp, const char *outp, int codec,
 
     uint8_t hdr[HDR_SIZE] = {0};
     put_u32(hdr + 0, PP_MAGIC);
-    hdr[4] = PP_VERSION; hdr[5] = (uint8_t)codec;
+    hdr[4] = max ? PP_VERSION_MAX : PP_VERSION; hdr[5] = (uint8_t)codec;
     put_u64(hdr + 8, orig);
     put_u32(hdr + 20, block_bytes);
     put_u32(hdr + 24, nblocks);
@@ -457,14 +543,26 @@ static int cmd_compress(const char *inp, const char *outp, int codec,
     free(table);
     wave_free(&w);
 
-    if (!quiet) {
-        char extra[160];
+    int verify = o->verify < 0 ? max : o->verify;
+    if (verify && read_archive(outp, NULL, inp, nthreads, 1, "v") != 0) {
+        fprintf(stderr, "pp: %s did not read back as %s, removed. Please report this.\n",
+                outp, inp);
+        remove(outp);
+        return 1;
+    }
+
+    t1 = now_ms();                     /* reading back is part of the cost */
+    if (!o->quiet) {
+        char extra[200];
         if (codec == CODEC_VID)
-            snprintf(extra, sizeof extra, " | codec=vid %dx%d %llu frames blocks=%u threads=%d",
-                     y4m.geom.w, y4m.geom.h, (unsigned long long)nframes, nblocks, nthreads);
+            snprintf(extra, sizeof extra, " | codec=vid%s %dx%d %llu frames blocks=%u threads=%d%s",
+                     max ? "+max" : "",
+                     y4m.geom.w, y4m.geom.h, (unsigned long long)nframes, nblocks, nthreads,
+                     verify ? " verified" : "");
         else
-            snprintf(extra, sizeof extra, " | codec=%s blocks=%u threads=%d",
-                     codec == CODEC_TS ? "ts" : "lz", nblocks, nthreads);
+            snprintf(extra, sizeof extra, " | codec=%s%s blocks=%u threads=%d%s",
+                     codec_name(codec), max && codec != CODEC_MP3 ? "+max" : "",
+                     nblocks, nthreads, verify ? " verified" : "");
         report("c", inp, outp, orig, written, t1 - t0, extra);
     }
     return 0;
@@ -478,27 +576,51 @@ fail:
     return 1;
 }
 
-/* ---------------- decompress ---------------- */
+/* ---------------- decompress, test, verify ----------------
+ * One reader, three things to do with what comes out: write it to `outp`, throw
+ * it away after the CRC, or compare it with the file `refp`. */
 
-static int cmd_decompress(const char *inp, const char *outp, int nthreads, int quiet) {
+typedef struct { FILE *out, *ref; const char *name; } sink_t;
+
+static int sink_put(const sink_t *k, const uint8_t *p, size_t n) {
+    if (k->out && fwrite(p, 1, n, k->out) != n) {
+        fprintf(stderr, "pp: write failed on %s\n", k->name);
+        return -1;
+    }
+    while (k->ref && n) {
+        uint8_t buf[65536];
+        size_t c = n < sizeof buf ? n : sizeof buf;
+        if (fread(buf, 1, c, k->ref) != c || memcmp(buf, p, c) != 0) {
+            fprintf(stderr, "pp: contents differ from %s\n", k->name);
+            return -1;
+        }
+        p += c; n -= c;
+    }
+    return 0;
+}
+
+static int read_archive(const char *inp, const char *outp, const char *refp,
+                        int nthreads, int quiet, const char *what) {
     FILE *fi = fopen(inp, "rb");
     if (!fi) { fprintf(stderr, "pp: cannot open %s\n", inp); return 1; }
 
     uint8_t hdr[HDR_SIZE];
     if (fread(hdr, 1, HDR_SIZE, fi) != HDR_SIZE || get_u32(hdr) != PP_MAGIC ||
-        hdr[4] != PP_VERSION) {
-        fprintf(stderr, "pp: %s is not a PPMO v%d file\n", inp, PP_VERSION);
+        (hdr[4] != PP_VERSION && hdr[4] != PP_VERSION_MAX)) {
+        fprintf(stderr, "pp: %s is not a PPMO v%d or v%d file\n",
+                inp, PP_VERSION, PP_VERSION_MAX);
         fclose(fi); return 1;
     }
-    int codec = hdr[5];
+    int codec = hdr[5], max = hdr[4] == PP_VERSION_MAX;
     uint64_t orig = get_u64(hdr + 8);
     uint32_t crc_expect = get_u32(hdr + 16);
     uint32_t block_bytes = get_u32(hdr + 20);
     uint32_t nblocks = get_u32(hdr + 24);
     uint32_t tail = get_u32(hdr + 28);
 
-    if ((codec != CODEC_TS && codec != CODEC_LZ && codec != CODEC_VID) ||
-        block_bytes == 0 || block_bytes > 64u * 1024 * 1024 || tail > 8 || tail > orig) {
+    if ((codec != CODEC_TS && codec != CODEC_LZ && codec != CODEC_VID &&
+         !(max && codec == CODEC_MP3)) ||
+        block_bytes == 0 || block_bytes > BLOCK_BYTES_LIMIT || tail > 8 || tail > orig) {
         fprintf(stderr, "pp: corrupt header in %s\n", inp);
         fclose(fi); return 1;
     }
@@ -554,7 +676,7 @@ static int cmd_decompress(const char *inp, const char *outp, int nthreads, int q
     }
 
     wave_t w;
-    if (wave_alloc(&w, codec, nthreads, block_bytes) != 0) {
+    if (wave_alloc(&w, codec, max, nthreads, block_bytes) != 0) {
         fprintf(stderr, "pp: out of memory for wave buffers\n");
         free(table); fclose(fi); return 1;
     }
@@ -570,9 +692,17 @@ static int cmd_decompress(const char *inp, const char *outp, int nthreads, int q
         }
     }
 
-    FILE *fo = fopen(outp, "wb");
-    if (!fo) { fprintf(stderr, "pp: cannot write %s\n", outp);
-               wave_free(&w); free(table); fclose(fi); return 1; }
+    sink_t sink = {NULL, NULL, outp ? outp : refp};
+    if (outp && same_file(inp, outp)) {
+        fprintf(stderr, "pp: input and output are the same file\n");
+        wave_free(&w); free(table); fclose(fi); return 1;
+    }
+    if (outp) sink.out = fopen(outp, "wb");
+    if (refp) sink.ref = fopen(refp, "rb");
+    if ((outp && !sink.out) || (refp && !sink.ref)) {
+        fprintf(stderr, "pp: cannot open %s\n", sink.name);
+        wave_free(&w); free(table); fclose(fi); return 1;
+    }
 
     double t0 = now_ms();
     uint32_t crc = 0;
@@ -580,7 +710,7 @@ static int cmd_decompress(const char *inp, const char *outp, int nthreads, int q
     int failed = 0;
 
     if (codec == CODEC_VID && y4m.hdr_len) {
-        fwrite(y4m.hdr, 1, y4m.hdr_len, fo);
+        if (sink_put(&sink, y4m.hdr, y4m.hdr_len)) failed = 1;
         crc = pp_crc32(0, y4m.hdr, y4m.hdr_len);
     }
 
@@ -610,17 +740,12 @@ static int cmd_decompress(const char *inp, const char *outp, int nthreads, int q
             const uint8_t *src = slot_plain(&w, s);
             if (codec == CODEC_VID) {
                 for (uint64_t off = 0; off < w.plain_len[s]; off += w.frame_bytes) {
-                    if (w.marker_len) fwrite(Y4M_MARKER, 1, w.marker_len, fo);
-                    if (fwrite(src + off, 1, w.frame_bytes, fo) != w.frame_bytes) {
-                        fprintf(stderr, "pp: write failed on %s\n", outp);
-                        failed = 1; break;
-                    }
+                    if ((w.marker_len && sink_put(&sink, (const uint8_t *)Y4M_MARKER,
+                                                  w.marker_len)) ||
+                        sink_put(&sink, src + off, w.frame_bytes)) { failed = 1; break; }
                 }
                 if (failed) break;
-            } else if (fwrite(src, 1, w.plain_len[s], fo) != w.plain_len[s]) {
-                fprintf(stderr, "pp: write failed on %s\n", outp);
-                failed = 1; break;
-            }
+            } else if (sink_put(&sink, src, w.plain_len[s])) { failed = 1; break; }
         }
         bi += (uint32_t)slots;
     }
@@ -632,26 +757,39 @@ static int cmd_decompress(const char *inp, const char *outp, int nthreads, int q
             failed = 1;
         } else {
             crc = pp_crc32(crc, tbuf, tail);
-            fwrite(tbuf, 1, tail, fo);
+            if (sink_put(&sink, tbuf, tail)) failed = 1;
         }
     }
     double t1 = now_ms();
 
     if (!failed && crc != crc_expect) {
-        fprintf(stderr, "pp: CRC mismatch, output discarded\n");
+        fprintf(stderr, outp ? "pp: CRC mismatch, output discarded\n" : "pp: CRC mismatch\n");
         failed = 1;
     }
-    if (fclose(fo) != 0) { fprintf(stderr, "pp: write error on %s\n", outp); failed = 1; }
+    /* the original may go on where the archive stops, and so may the archive */
+    if (!failed && sink.ref && fgetc(sink.ref) != EOF) {
+        fprintf(stderr, "pp: %s is longer than the archived file\n", refp);
+        failed = 1;
+    }
+    if (!failed && !outp && fgetc(fi) != EOF) {
+        fprintf(stderr, "pp: unexpected data after the end of %s\n", inp);
+        failed = 1;
+    }
+    if (sink.ref) fclose(sink.ref);
+    if (sink.out && fclose(sink.out) != 0) {
+        fprintf(stderr, "pp: write error on %s\n", outp); failed = 1;
+    }
     fclose(fi);
     wave_free(&w);
     free(table);
 
-    if (failed) { remove(outp); return 1; }
+    if (failed) { if (outp) remove(outp); return 1; }
 
     if (!quiet) {
         char extra[64];
-        snprintf(extra, sizeof extra, " | CRC OK threads=%d", nthreads);
-        report("d", inp, outp, orig, orig, t1 - t0, extra);
+        snprintf(extra, sizeof extra, " | %s threads=%d",
+                 refp ? "IDENTICAL, CRC OK" : "CRC OK", nthreads);
+        report(what, inp, outp ? outp : refp ? refp : "(nothing)", orig, orig, t1 - t0, extra);
     }
     return 0;
 }
@@ -661,21 +799,32 @@ static int cmd_decompress(const char *inp, const char *outp, int nthreads, int q
 static void usage(void) {
     fprintf(stderr,
         "pied-piper (pp) — lossless middle-out block-parallel compressor\n"
-        "usage: pp c [-k ts|lz|vid] [-g WxH[:fmt]] [-t threads] [-q] <in> <out>\n"
-        "       pp d [-t threads] [-q] <in> <out>\n"
+        "usage: pp c [-k ts|lz|vid|mp3] [-x] [-b MB] [-g WxH[:fmt]] [-t threads]\n"
+        "            [--verify|--no-verify] [-q] <in> <out>\n"
+        "       pp d [-t threads] [-q] <in> <out>      restore\n"
+        "       pp t [-t threads] [-q] <in>            check an archive, write nothing\n"
+        "       pp v [-t threads] [-q] <in> <original> compare it with the original\n"
         "  -k   ts  = float64 time-series (delta / XOR)\n"
         "       lz  = general bytes (LZSS + entropy-coded length and distance)\n"
-        "       vid = raw planar video (MED spatial or temporal prediction)\n"
+        "       vid = raw planar video (MED spatial, temporal or motion prediction)\n"
+        "       mp3 = MP3, rebuilt bit for bit on restore (slow, like -x)\n"
+        "       omitted: Y4M and MP3 are recognised by content, .f64 by name,\n"
+        "       everything else is lz\n"
+        "  -x   smallest output: context mixing, some 0.2 to 1 MB/s a thread, both ways\n"
+        "  -b   block size in MB for -x and mp3 (1 to 64, default 4). Larger is\n"
+        "       smaller output, fewer blocks to run in parallel, and more memory\n"
         "  -g   geometry for headerless raw video, e.g. 1920x1080 or 640x480:422\n"
         "       (fmt = 420 | 422 | 444 | mono; omit for Y4M, which self-describes)\n"
         "  -t   worker threads (default: online CPU count, max %d)\n"
+        "  --verify     read the archive back and compare before reporting success\n"
+        "               (always on for -x and mp3 unless --no-verify)\n"
         "  -q   quiet\n"
         "\n"
         "streaming: peak RAM is O(threads x block size), independent of file size.\n"
         "honesty notes:\n"
         "  no universal ratio is claimed or possible (pigeonhole principle).\n"
-        "  already-compressed input (mp4, jpeg, zip) stays at ~1.0x by information\n"
-        "  theory; -k vid is for RAW video, not for shrinking an encoded file.\n",
+        "  already-compressed input (mp4, jpeg, zip) stays at ~1.0x here; MP3 is the\n"
+        "  one such format pp takes apart. -k vid is for RAW video.\n",
         MAX_THREADS);
 }
 
@@ -683,41 +832,55 @@ int main(int argc, char **argv) {
     pp_crc32_init_table(); /* before worker threads (avoid racy lazy init) */
     lz_init();
     vid_init();
+    bm_init();
     if (argc < 2) { usage(); return 2; }
     const char *mode = argv[1];
-    int codec = CODEC_LZ;
-    const char *geom_spec = NULL;
-    int nthreads = (int)sysconf(_SC_NPROCESSORS_ONLN);
-    if (nthreads < 1) nthreads = 1;
-    if (nthreads > MAX_THREADS) nthreads = MAX_THREADS;
-    int quiet = 0;
+    opts_t o = {0};
+    o.verify = -1;
+    o.nthreads = (int)sysconf(_SC_NPROCESSORS_ONLN);
+    if (o.nthreads < 1) o.nthreads = 1;
+    if (o.nthreads > MAX_THREADS) o.nthreads = MAX_THREADS;
 
     int ai = 2;
     while (ai < argc && argv[ai][0] == '-') {
-        if (strcmp(argv[ai], "-k") == 0 && ai + 1 < argc) {
-            const char *k = argv[ai + 1];
-            codec = strcmp(k, "ts") == 0  ? CODEC_TS
-                  : strcmp(k, "vid") == 0 ? CODEC_VID : CODEC_LZ;
+        const char *a = argv[ai], *v = ai + 1 < argc ? argv[ai + 1] : NULL;
+        if (strcmp(a, "-k") == 0 && v) {
+            o.codec = strcmp(v, "ts") == 0  ? CODEC_TS
+                    : strcmp(v, "lz") == 0  ? CODEC_LZ
+                    : strcmp(v, "vid") == 0 ? CODEC_VID
+                    : strcmp(v, "mp3") == 0 ? CODEC_MP3 : -1;
+            if (o.codec < 0) { fprintf(stderr, "pp: unknown codec '%s'\n", v); return 2; }
             ai += 2;
-        } else if (strcmp(argv[ai], "-g") == 0 && ai + 1 < argc) {
-            geom_spec = argv[ai + 1];
-            codec = CODEC_VID;
+        } else if (strcmp(a, "-g") == 0 && v) {
+            o.geom_spec = v;
+            o.codec = CODEC_VID;
             ai += 2;
-        } else if (strcmp(argv[ai], "-t") == 0 && ai + 1 < argc) {
-            nthreads = atoi(argv[ai + 1]);
-            if (nthreads < 1) nthreads = 1;
-            if (nthreads > MAX_THREADS) nthreads = MAX_THREADS;
+        } else if (strcmp(a, "-t") == 0 && v) {
+            o.nthreads = atoi(v);
+            if (o.nthreads < 1) o.nthreads = 1;
+            if (o.nthreads > MAX_THREADS) o.nthreads = MAX_THREADS;
             ai += 2;
-        } else if (strcmp(argv[ai], "-q") == 0) {
-            quiet = 1; ai++;
+        } else if (strcmp(a, "-b") == 0 && v) {
+            int mb = atoi(v);
+            if (mb < 1 || mb > 64) { fprintf(stderr, "pp: -b takes 1 to 64\n"); return 2; }
+            o.block_bytes = (uint32_t)mb * 1024u * 1024u;
+            ai += 2;
+        } else if (strcmp(a, "-x") == 0) { o.max = 1; ai++;
+        } else if (strcmp(a, "--verify") == 0) { o.verify = 1; ai++;
+        } else if (strcmp(a, "--no-verify") == 0) { o.verify = 0; ai++;
+        } else if (strcmp(a, "-q") == 0) { o.quiet = 1; ai++;
         } else { usage(); return 2; }
     }
-    if (ai + 2 != argc) { usage(); return 2; }
+    int left = argc - ai;
+    char **f = argv + ai;
 
-    if (strcmp(mode, "c") == 0)
-        return cmd_compress(argv[ai], argv[ai + 1], codec, geom_spec, nthreads, quiet);
-    if (strcmp(mode, "d") == 0)
-        return cmd_decompress(argv[ai], argv[ai + 1], nthreads, quiet);
+    if (strcmp(mode, "c") == 0 && left == 2) return cmd_compress(f[0], f[1], &o);
+    if (strcmp(mode, "d") == 0 && left == 2)
+        return read_archive(f[0], f[1], NULL, o.nthreads, o.quiet, "d");
+    if (strcmp(mode, "t") == 0 && left == 1)
+        return read_archive(f[0], NULL, NULL, o.nthreads, o.quiet, "t");
+    if (strcmp(mode, "v") == 0 && left == 2)
+        return read_archive(f[0], NULL, f[1], o.nthreads, o.quiet, "v");
     usage();
     return 2;
 }

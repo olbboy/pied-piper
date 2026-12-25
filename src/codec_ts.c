@@ -101,6 +101,11 @@ static int detect_scale(const double *s, size_t n, int64_t *q, uint8_t *exc,
     return 1;
 }
 
+int ts_to_int(const double *s, size_t n, int64_t *q, uint8_t *exc, int *k, size_t *nexc) {
+    return detect_scale(s, n, q, exc, k, nexc);
+}
+double ts_from_int(int64_t q, int k) { return (double)q / POW10[k]; }
+
 /* ---------------- residual cost, in bits ---------------- */
 
 /* Rough bit cost of a stride and difference order, used only to choose between

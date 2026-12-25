@@ -1,0 +1,277 @@
+/* codec_cm.c — see codec_cm.h.
+ *
+ * Block payload: u16 record length, then one arithmetic-coded stream, eight
+ * decisions a byte, most significant bit first.
+ */
+#include "codec_cm.h"
+#include "cm.h"
+#include <stdlib.h>
+
+#define NCTX   20                  /* hashed contexts */
+#define NIN    (3 * NCTX + 3)      /* three views of each, two for repeats, a bias */
+#define NSETS  6
+#define MM_MIN 6                   /* bytes that must agree before a repeat counts */
+#define MAX_STRIDE 4096
+
+/* Slots come in lines of sixteen: one nibble of one context, so a nibble costs
+ * one cache miss per context. Slot 0 tells contexts apart: a 16-bit tag, and on
+ * the line of a byte's first nibble also the last byte seen here and how many
+ * times running it was that one. */
+typedef struct {
+    cm_ac_t ac;
+    cm_slot_t *slot;
+    uint32_t   lines;              /* power of two */
+    int32_t    trust[256];
+
+    int32_t  w[NSETS][2048][NIN];
+    int32_t  wf[256][NSETS];
+    cm_slot_t rep[2][64];          /* how often a repeat of this length goes on */
+    cm_slot_t run[NCTX][256];      /* how often a context's last byte comes again */
+    uint16_t apm[2][65536 / 16 * CM_APM_N];
+
+    uint32_t *mtab;
+    int       mbits;
+} model_t;
+
+static void model_free(model_t *m) {
+    if (!m) return;
+    free(m->slot); free(m->mtab); free(m);
+}
+
+static model_t *model_new(size_t n) {
+    cm_init();
+    model_t *m = calloc(1, sizeof *m);
+    if (!m) return NULL;
+    /* sized by the block, which the decoder knows too: small inputs start fast */
+    m->lines = 1u << 12;
+    while (m->lines < 1u << 20 && m->lines < n) m->lines *= 2;
+    m->mbits = 12;
+    while (m->mbits < 20 && ((size_t)1 << m->mbits) < n) m->mbits++;
+    m->slot = malloc((size_t)m->lines * 16 * sizeof(cm_slot_t));
+    m->mtab = calloc((size_t)1 << m->mbits, sizeof(uint32_t));
+    if (!m->slot || !m->mtab) { model_free(m); return NULL; }
+    cm_slots_init(m->slot, (size_t)m->lines * 16);
+    cm_slots_init(&m->rep[0][0], 2 * 64);
+    cm_slots_init(&m->run[0][0], NCTX * 256);
+    for (int k = 0; k < 256; k++) m->trust[k] = (2 * k + 1) * 4096 / (2 * k + 4);
+    for (int s = 0; s < NSETS; s++)
+        for (int i = 0; i < 2048; i++)
+            for (int k = 0; k < NIN; k++) m->w[s][i][k] = k < NCTX ? CM_W_ONE / 14 : 0;
+    for (int i = 0; i < 256; i++)
+        for (int s = 0; s < NSETS; s++) m->wf[i][s] = CM_W_ONE / NSETS;
+    cm_apm_init(m->apm[0], 4096);
+    cm_apm_init(m->apm[1], 4096);
+    return m;
+}
+
+/* The line for a context, looking in two places and evicting the one that has
+ * learned less. */
+CM_INLINE cm_slot_t *find(model_t *m, uint32_t h, uint32_t tag) {
+    tag &= 0xFFFF0000u;
+    cm_slot_t *a = m->slot + (size_t)(h & (m->lines - 1)) * 16;
+    if ((a[0] & 0xFFFF0000u) == tag) return a;
+    cm_slot_t *b = m->slot + (size_t)((h ^ 1) & (m->lines - 1)) * 16;
+    if ((b[0] & 0xFFFF0000u) == tag) return b;
+    if ((b[1] & 1023) < (a[1] & 1023)) a = b;
+    a[0] = tag;
+    for (int i = 1; i < 16; i++) a[i] = CM_SLOT_INIT;
+    return a;
+}
+
+/* The distance at which bytes most often equal themselves: a record length, an
+ * image row, a sample frame. Harmless when wrong, so a cheap look will do. */
+static int find_stride(const uint8_t *in, size_t n) {
+    enum { WIN = 16384 };
+    if (n < 1024) return 4;
+    int maxs = n / 4 < MAX_STRIDE ? (int)(n / 4) : MAX_STRIDE;
+    size_t at[3] = {(size_t)maxs, n / 2, n - WIN};
+    uint32_t best = 0, sum = 0;
+    int bs = 4;
+    for (int s = 2; s <= maxs; s++) {
+        uint32_t eq = 0;
+        for (int k = 0; k < 3; k++) {
+            size_t from = at[k] < (size_t)maxs || at[k] > n ? (size_t)maxs : at[k];
+            size_t len = n - from < WIN ? n - from : WIN;
+            const uint8_t *a = in + from, *b = a - s;
+            for (size_t i = 0; i < len; i++) eq += a[i] == b[i];
+        }
+        sum += eq / 16;
+        /* a multiple of the true length scores about the same: want a clear win */
+        if (eq > best + best / 32) { best = eq; bs = s; }
+    }
+    return best > sum / (uint32_t)maxs * 16 * 5 / 4 ? bs : 4;
+}
+
+CM_INLINE int is_word(int c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 128;
+}
+
+CM_HOT
+static int code_block(model_t *m, uint8_t *buf, size_t n, int stride) {
+    cm_slot_t *line[NCTX], *head[NCTX];
+    uint32_t ctx[NCTX], word = 0, word1 = 0, num = 0;
+    uint32_t mptr = 0, mlen = 0;
+    const int dec = m->ac.dec;
+
+    for (size_t i = 0; i < n; i++) {
+#define B(k) (i >= (size_t)(k) ? (uint32_t)buf[i - (size_t)(k)] : 0u)
+        uint32_t c4 = B(1) | B(2) << 8 | B(3) << 16 | B(4) << 24;
+        uint32_t c8 = B(5) | B(6) << 8 | B(7) << 16 | B(8) << 24;
+        int c1 = (int)(c4 & 255);
+        if (is_word(c1)) word = (word + (uint32_t)(c1 >= 'A' && c1 <= 'Z' ? c1 + 32 : c1) + 1) * 0x2F0B4C47u;
+        else if (word) { word1 = word; word = 0; }
+        num = c1 >= '0' && c1 <= '9' ? num + 1 : 0;
+        uint32_t up = B(stride), upup = B(2 * stride), upl = B(stride + 1), upr = B(stride - 1);
+        uint32_t col = (uint32_t)(i % (size_t)stride);
+        uint32_t grad = (uint32_t)c1 + up - upl;
+        uint32_t c[NCTX] = {
+            0, c4 & 0xFF, c4 & 0xFFFF, c4 & 0xFFFFFF, c4,
+            c4 * 31 + (c8 & 0xFF) * 0x01000193u + 1, cm_hash(c4, c8 & 0xFFFF), cm_hash(c4, c8),
+            word * 3 + (uint32_t)c1, cm_hash(word, word1), cm_hash(word, c4 & 0xFFFF) + 7,
+            c4 & 0xFF00, c4 & 0xFFFF00, c4 & 0xF0F0F0F0u,
+            up | (uint32_t)c1 << 8, up | upup << 8 | (uint32_t)(num > 3 ? 3 : num) << 16, col | 1u << 31,
+            (grad & 255) | up << 8, up | upl << 8 | upr << 16, col << 8 | (uint32_t)c1 | 1u << 30,
+        };
+        for (int k = 0; k < NCTX; k++) ctx[k] = cm_hash(c[k], (uint32_t)k * 0x3D4D51CBu + 1);
+
+        /* the last place these MM_MIN bytes were seen, if they really agree */
+        if (mlen && mptr < i) { /* still running */ }
+        else mlen = 0;
+        if (i >= MM_MIN) {
+            uint32_t h = cm_hash(c4, c8 & 0xFFFF) >> (32 - m->mbits);
+            if (!mlen) {
+                mptr = m->mtab[h];
+                if (mptr)
+                    while (mlen < 400 && mlen < mptr && buf[mptr - 1 - mlen] == buf[i - 1 - mlen]) mlen++;
+                if (mlen < MM_MIN) mlen = 0;
+            }
+            m->mtab[h] = (uint32_t)i;
+        }
+        int want = mlen ? buf[mptr] : 0;
+        int run = mlen == 0 ? 0 : mlen < 16 ? (int)mlen : mlen < 32 ? 16 + (int)(mlen - 16) / 4
+                : mlen < 400 ? 20 + (int)(mlen - 32) / 16 : 43;
+
+        int c0 = 1, byte = dec ? 0 : buf[i];
+        for (int b = 7; b >= 0; b--) {
+            if (b == 7 || b == 3)
+                for (int k = 0; k < NCTX; k++) {
+                    uint32_t h = b == 7 ? ctx[k] : cm_hash(ctx[k], (uint32_t)c0);
+                    line[k] = find(m, h * 0x9E3779B1u >> 7, h);
+                    if (b == 7) head[k] = line[k];
+                }
+            int node = b >= 4 ? c0 : (c0 & ((1 << (4 - 1 - b)) - 1)) | 1 << (3 - b);
+            int32_t x[NIN];
+            int sure = 0, rexp[NCTX];
+            cm_slot_t *rslot[NCTX];
+            for (int k = 0; k < NCTX; k++) {
+                cm_slot_t s = line[k][node];
+                int t = m->trust[s & 255];
+                x[k] = cm_slot_st(s) * t / 4096;
+                x[NCTX + k] = (((int32_t)(s >> 16) - 32768) / 64) * t / 4096;
+                /* the last byte seen here, as long as it still fits */
+                uint32_t hd = head[k][0];
+                int rb = (int)(hd & 255), rc = (int)(hd >> 8 & 255);
+                x[2 * NCTX + k] = 0; rexp[k] = -1;
+                if (rc && ((rb | 256) >> (b + 1)) == c0) {
+                    rexp[k] = (rb >> b) & 1;
+                    rslot[k] = &m->run[k][(rc > 31 ? 31 : rc) * 8 + b];
+                    int v = cm_slot_st(*rslot[k]);
+                    x[2 * NCTX + k] = rexp[k] ? v : -v;
+                }
+                sure += (s & 255) != 0 && k >= 2 && k <= 7;
+            }
+            /* a repeat predicts the next bit until it is caught out */
+            int live = mlen && ((want | 256) >> (b + 1)) == c0;
+            int eb = (want >> b) & 1, ms = 0;
+            cm_slot_t *rs = &m->rep[0][run], *rn = &m->rep[1][live ? c1 >> 2 : 0];
+            if (live) {
+                ms = cm_slot_st(*rs);
+                x[3 * NCTX] = eb ? ms : -ms;
+                int s2 = cm_slot_st(*rn);
+                x[3 * NCTX + 1] = eb ? s2 / 2 : -s2 / 2;
+            } else x[3 * NCTX] = x[3 * NCTX + 1] = 0;
+            x[3 * NCTX + 2] = 256;
+
+            int sel[NSETS] = {
+                c0, 256 + c1, live ? 1 + run : 0, sure * 8 + b,
+                (int)(col < 255 ? col : 255) * 8 + b, (int)(up >> 1) * 8 + b,
+            };
+            if (sel[1] > 2047) sel[1] = 2047;
+            sel[2] = sel[2] * 8 + b;
+            int32_t o[NSETS], *w[NSETS];
+            for (int s = 0; s < NSETS; s++) {
+                w[s] = m->w[s][sel[s]];
+                o[s] = cm_dot(x, w[s], NIN);
+            }
+            int32_t *wf = m->wf[c0];
+            int st = cm_dot(o, wf, NSETS), p = cm_squash(st);
+            cm_apm_t a0, a1;
+            int q0 = cm_apm_p(&a0, m->apm[0], st, (int)(cm_hash((uint32_t)c0 | (uint32_t)c1 << 8, 1) >> 20));
+            int q1 = cm_apm_p(&a1, m->apm[1], st, (int)(cm_hash((uint32_t)c0 | (c4 & 0xFFFF) << 8, 2) >> 20));
+            int pf = (2 * p + q0 + q1 + 2) >> 2;
+            if (pf < 1) pf = 1;
+            if (pf > 65535) pf = 65535;
+
+            int bit = cm_ac_code(&m->ac, (byte >> b) & 1, (uint32_t)pf);
+
+            int t = bit ? 65535 : 0;
+            for (int s = 0; s < NSETS; s++) cm_train(w[s], x, NIN, (t - cm_squash(o[s])) >> 1);
+            cm_train(wf, o, NSETS, (t - p) >> 3);
+            cm_apm_update(&a0, bit, 6);
+            cm_apm_update(&a1, bit, 6);
+            for (int k = 0; k < NCTX; k++) {
+                cm_slot_update(&line[k][node], bit, k < 3 ? 250 : 30);
+                if (rexp[k] >= 0) cm_slot_update(rslot[k], bit == rexp[k], 1000);
+            }
+            if (live) {
+                cm_slot_update(rs, bit == eb, 250);
+                cm_slot_update(rn, bit == eb, 250);
+            }
+            c0 = c0 * 2 + bit;
+        }
+        buf[i] = (uint8_t)c0;
+        for (int k = 0; k < NCTX; k++) {
+            uint32_t hd = head[k][0], rc = hd >> 8 & 255;
+            if (rc && (hd & 255) == (uint32_t)(c0 & 255)) rc += rc < 255;
+            else rc = 1;
+            head[k][0] = (hd & 0xFFFF0000u) | rc << 8 | (uint32_t)(c0 & 255);
+        }
+        if (m->ac.overflow) return -1;
+        if (mlen) {
+            if (want == (c0 & 255)) { mptr++; if (mlen < 65535) mlen++; }
+            else mlen = 0;
+        }
+#undef B
+    }
+    return 0;
+}
+
+size_t cmc_encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap) {
+    if (cap < 3) return 0;
+    model_t *m = model_new(n);
+    uint8_t *buf = malloc(n ? n : 1);
+    size_t r = 0;
+    if (m && buf) {
+        memcpy(buf, in, n);
+        int stride = find_stride(in, n);
+        out[0] = (uint8_t)stride; out[1] = (uint8_t)(stride >> 8);
+        cm_enc_init(&m->ac, out + 2, cap - 2);
+        if (!code_block(m, buf, n, stride)) r = cm_enc_flush(&m->ac);
+        if (r) r += 2;
+    }
+    model_free(m); free(buf);
+    return r;
+}
+
+int cmc_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n) {
+    if (inlen < 2) return -1;
+    int stride = in[0] | in[1] << 8, rc = -1;
+    if (stride < 2 || stride > MAX_STRIDE) return -1;
+    model_t *m = model_new(n);
+    if (m) {
+        cm_dec_init(&m->ac, in + 2, inlen - 2);
+        rc = code_block(m, out, n, stride);
+    }
+    model_free(m);
+    return rc;
+}
