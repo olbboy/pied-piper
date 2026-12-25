@@ -63,6 +63,7 @@ static inline int scale_fits(double v, double scale, int64_t *out) {
     if (!(x >= -4.5e18 && x <= 4.5e18)) return 0;
     int64_t r = (int64_t)llround(x);
     if ((double)r / scale != v) return 0;
+    if (r == 0 && signbit(v)) return 0;     /* -0.0 equals 0.0, yet is not it */
     *out = r;
     return 1;
 }

@@ -81,6 +81,10 @@ for _ in range(60000):
     v += rng.gauss(0, 0.05)
     out.append(float("nan") if rng.random() < 0.05 else round(v, 2))
 open(td+"/nan-gaps.f64","wb").write(struct.pack("<%dd" % len(out), *out))
+# A sensor resting around zero, rounded: some readings are -0.0.
+out = [round(rng.gauss(0, 0.05), 2) for _ in range(20000)]
+assert any(str(v) == "-0.0" for v in out)
+open(td+"/neg-zero.f64","wb").write(struct.pack("<%dd" % len(out), *out))
 # every sample non-finite: the exception channel carries the whole block
 out = [float("nan"), float("inf"), float("-inf")] * 5000
 open(td+"/all-exc.f64","wb").write(struct.pack("<%dd" % len(out), *out))
@@ -93,6 +97,7 @@ for _ in range(30000):
 open(td+"/ts-micros.f64","wb").write(struct.pack("<%dd" % len(out), *out))
 EOF
 check "NaN gaps"            ts "$TD/nan-gaps.f64"
+check "a few negative zeros" ts "$TD/neg-zero.f64"
 check "all non-finite"      ts "$TD/all-exc.f64"
 check "timestamp interleave" ts "$TD/ts-micros.f64"
 # an outage: one step of eight hours in microseconds needs more than 32 raw bits

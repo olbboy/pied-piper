@@ -14,7 +14,7 @@ Bộ nén chuyên biệt khai thác được cấu trúc đó, nhưng thường 
 
 | Mục tiêu | Hiện trạng |
 |---|---|
-| Khôi phục đúng từng byte | 100 test đạt. 400 archive bị cố ý phá: không cái nào cho output sai |
+| Khôi phục đúng từng byte | 103 test đạt. 400 archive bị cố ý phá: không cái nào cho output sai |
 | File nhỏ hơn công cụ tốt nhất cho từng loại | Đạt trên tổng của cả 8 nhóm đã đo, chưa đạt trên mọi file |
 | Nhanh khi cần nhanh | Telemetry 792 MB/s một luồng, 6,4–7,3 GB/s ở 16 luồng (máy 18 nhân) |
 | RAM không tăng theo cỡ file | Codec `ts`: file 4 GB nén hết 36 MB, file 64 MB hết 33 MB |
@@ -45,7 +45,7 @@ Dung lượng tiết kiệm được, càng cao càng tốt:
 - **File `.pp` lạ vẫn cần cẩn thận.** Mọi bộ giải đã qua fuzz theo độ phủ và không còn lỗi bộ nhớ nào được biết, nhưng chưa ai bên ngoài kiểm độc lập. File độc vẫn có thể bắt máy chạy rất lâu, nên hãy đặt giới hạn thời gian và RAM.
 - **`-x`, `mp3`, `jpg` và `zip` mới chỉ thử trên Linux x86-64.** Chưa kiểm trên ARM hay macOS.
 
-> Archive `ts` tạo bằng bản trước ngày 25/12/2026 nên được kiểm bằng `pp t` khi còn giữ file gốc. Bản cũ có thể ghi archive không giải được nếu cột timestamp micro giây ngắt từ 6 giờ trở lên. Bản hiện tại đã sửa.
+> Archive `ts` tạo bằng bản trước ngày 25/12/2026 nên được kiểm bằng `pp t` khi còn giữ file gốc. Bản cũ cũng ghi archive không giải được nếu cột số thập phân có giá trị −0,0; lỗi này tìm ra trên dữ liệu cảm biến thật và đã sửa. Bản cũ có thể ghi archive không giải được nếu cột timestamp micro giây ngắt từ 6 giờ trở lên. Bản hiện tại đã sửa.
 
 ## Dùng nhanh
 
@@ -74,8 +74,8 @@ Y4M, MP3, JPEG, zip, gzip và PNG được nhận ra theo nội dung, `.f64` the
 
 | Lệnh | Việc |
 |---|---|
-| `make test` | 100 test khôi phục, có cả archive bị phá |
-| `make test-san` | chạy lại cả 100 test trên bản dừng ngay ở mọi truy cập sai hay phép tính không xác định |
+| `make test` | 103 test khôi phục, có cả archive bị phá |
+| `make test-san` | chạy lại cả 103 test trên bản dừng ngay ở mọi truy cập sai hay phép tính không xác định |
 | `make test-fuzz` | phá bộ giải dưới ASan và UBSan |
 | `make fuzz` | fuzz theo độ phủ bằng libFuzzer, cần clang |
 | `make test-heavy` | file 4 GB với trần RAM 500 MB |
