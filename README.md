@@ -15,7 +15,7 @@ Bộ nén chuyên biệt khai thác được cấu trúc đó, nhưng thường 
 | Mục tiêu | Hiện trạng |
 |---|---|
 | Khôi phục đúng từng byte | 103 test đạt. 400 archive bị cố ý phá: không cái nào cho output sai |
-| File nhỏ hơn công cụ tốt nhất cho từng loại | Đạt trên tổng của cả 8 nhóm đã đo, chưa đạt trên mọi file |
+| File nhỏ hơn công cụ tốt nhất cho từng loại | Đạt trên tổng của cả 9 nhóm đã đo, chưa đạt trên mọi file |
 | Nhanh khi cần nhanh | Telemetry 792 MB/s một luồng, 6,4–7,3 GB/s ở 16 luồng (máy 18 nhân) |
 | RAM không tăng theo cỡ file | Codec `ts`: file 4 GB nén hết 36 MB, file 64 MB hết 33 MB |
 | Ai cũng kiểm lại được | 127 file có SHA-256; gcc và clang cho archive trùng hash |
@@ -32,13 +32,15 @@ Dung lượng tiết kiệm được, càng cao càng tốt:
 | Byte tổng quát, 6 file | 73,03% | **81,80%** | 80,98% (`zpaq -m5`) |
 | Video quay thật, 2 clip | 85,49% | **90,87%** | 89,64% (x264 veryslow, lossless) |
 | Telemetry **tổng hợp**, 8 file | 89,72% | **90,54%** | 86,51% (`xz -9e`) |
+| Cảm biến **thật**, 12 bảng, nén từng cột | 89,07% | **91,79%** | 90,93% (Pcodec mức 12) |
 
-"Tốt nhất" là `-x`, hoặc codec riêng với MP3, JPEG và zip; ba loại này được nhận ra tự động. Số từng file ở báo cáo [JPEG và zip](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md) và báo cáo [các nhóm còn lại](plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md).
+"Tốt nhất" là `-x`, hoặc codec riêng với MP3, JPEG và zip; ba loại này được nhận ra tự động. Số từng file ở báo cáo [JPEG và zip](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md) và báo cáo [các nhóm còn lại](plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md), và báo cáo [cảm biến thật](plans/reports/benchmark-261225-2000-pied-piper-real-sensor-data-report.md).
 
 ## Giới hạn
 
 - **Chế độ tốt nhất rất chậm.** 0,13–0,9 MB/s mỗi luồng (telemetry 1,6–6 MB/s), giải nén chậm gần như nén, khoảng 80–180 MB RAM cho một luồng ở các file đã đo. Riêng `jpg` và `zip` giữ cả file trong bộ nhớ, tới 64 MB mỗi khối, nên file lớn tốn hơn nhiều. Với zip, tốc độ tính theo dữ liệu **đã bung**: docx 38 KB bung ra 917 KB mất 5 giây. Hợp với lưu trữ lâu dài, không hợp với dữ liệu nóng.
 - **JPEG nhỏ hơn Lepton nhưng chậm hơn khoảng 38 lần:** 0,21 so với 8 MB/s, một luồng, cả hai chiều. Ảnh cỡ 70 KB mất khoảng 0,35 giây.
+- **Với dữ liệu cảm biến thật, `pp` thường thua Pcodec** cả về dung lượng (lớn hơn 15%) lẫn tốc độ (giải chậm hơn khoảng 9 lần). Chỉ `-x` nhỏ hơn, và nó giải chậm hơn Pcodec khoảng 1.500 lần. Nên nén mỗi cột một file: gộp cả bảng vào một file `.f64` làm archive lớn gấp 2,4 lần.
 - **Không thắng ở mọi file.** dx-audio V2 hơn 2,5% ở một bài nhạc, `zpaq` hơn ở một file lớn, x264 hơn sát nút ở một clip. paq8px và cmix chưa được so và nhiều khả năng còn nhỏ hơn.
 - **MP4 không nhỏ đi.** pp chưa có codec cho H.264. JPEG và zip lớn hơn 8 MB mặc định đi đường nhanh, vì chế độ này mất hơn nửa phút cho mỗi MB zip; muốn nhỏ thì thêm `-k jpg` hoặc `-k zip`.
 - **Video thường thua ở vài loại cảnh.** Không có `-x` thì x264 lossless vẫn nhỏ hơn ở cảnh tĩnh và ảnh chụp chi tiết.

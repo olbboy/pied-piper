@@ -44,11 +44,17 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 
 ## 7. Dữ liệu thật
 
-**Đã biết:** telemetry hiện chỉ đo trên corpus tổng hợp, video mới có hai clip quay thật, và cả 15 file MP3 độc lập loại MPEG-1 đều do LAME tạo ra.
+**Đã biết:** cảm biến đã đo trên 12 bảng thật ([báo cáo](plans/reports/benchmark-261225-2000-pied-piper-real-sensor-data-report.md)), nhưng 8 bảng là điện mặt trời. Video mới có hai clip quay thật, và cả 15 file MP3 độc lập loại MPEG-1 đều do LAME tạo ra.
 
-**Mốc:** có dữ liệu thật, tải lại được, cho mỗi loại. Ai có dữ liệu cảm biến chia sẻ được thì đây là đóng góp rất giá trị.
+**Mốc:** có dữ liệu thật, tải lại được, cho mỗi loại. Ai có số đo từ nhà máy, máy rung hay thiết bị y tế chia sẻ được thì đây là đóng góp rất giá trị.
 
-## 8. Việc nhỏ hơn
+## 8. Cảm biến: bắt kịp Pcodec
+
+**Đã biết:** trên dữ liệu thật, `ts` lớn hơn Pcodec mức 8 là 15% và thua 8 trên 12 bảng, vì cột có nhiễu làm tròn, cột quá 7 chữ số thập phân, cột rỗng, và bảng nhiều cột trong một file. File CSV thì `pp -x` nhỏ nhất, và xếp lại theo cột còn giảm thêm 12–16% trên hai file thử.
+
+**Mốc:** `ts` nhỏ hơn Pcodec mức 8 trên tổng, đo trên dữ liệu khác với 12 bảng đã dùng để tìm lỗi; bảng gộp không lớn hơn nén từng cột quá 5%.
+
+## 9. Việc nhỏ hơn
 
 - `vid`: bù chuyển động một phần tư pixel, khối nhỏ hơn 16×16
 - `ts`: đường riêng cho cột timestamp int64

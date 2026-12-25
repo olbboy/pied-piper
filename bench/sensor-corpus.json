@@ -5,7 +5,7 @@
    "name": "pv2105-inverter",
    "file": "pv2105-inverter.csv",
    "kind": "csv",
-   "what": "one inverter of a PV plant, 2019 on",
+   "what": "one inverter of a PV plant, from December 2018",
    "source": "PVDAQ, Open Energy Data Initiative (U.S. DOE / NREL)",
    "license": "CC BY 3.0 US",
    "url": "https://oedi-data-lake.s3.amazonaws.com/pvdaq/2023-solar-data-prize/2105_OEDI/data/2105_inv01_data.csv",
