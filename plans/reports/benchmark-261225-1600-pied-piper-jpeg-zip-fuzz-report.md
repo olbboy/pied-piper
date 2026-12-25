@@ -48,6 +48,17 @@ Nhận baseline và progressive, mọi kiểu lấy mẫu, 1–4 kênh, restart 
 
 Cột giữa là đối thủ công bằng hơn: tháo deflate bằng `preflate-rs` 0.7.6, nén nội dung bằng `zpaq -m5`, cộng phần sửa sai. Nó chưa phải một công cụ hoàn chỉnh (không tính khung ghép lại), và không mở zip lồng trong `.whl`; `pp` thì có.
 
+### Một docx thật
+
+Đo sau khi codec đã xong, trên một tài liệu thật do người dùng cung cấp: docx được macOS nén thêm một lớp zip. File là tài liệu riêng nên không nằm trong corpus, và **người khác không kiểm lại được** hai dòng này.
+
+| File | Gốc | `pp` tự chọn codec | preflate + `zpaq -m5` | `pp -x` bản trước | `zstd -19 --ultra` |
+|---|---:|---:|---:|---:|---:|
+| zip chứa docx | 23.060 | **11.336** (50,8%) | 14.729 (36,1%) | 22.926 (0,6%) | 22.838 (1,0%) |
+| docx bên trong | 31.595 | **10.891** (65,5%) | 14.672 (53,6%) | 21.990 (30,4%) | 21.988 (30,4%) |
+
+Phần ghi thêm để dựng lại các luồng deflate của docx là khoảng 500 byte, tức gần như toàn bộ archive là nội dung. `preflate` cần 1.166 byte cho cùng việc đó. Nén mất khoảng 4 giây kể cả tự kiểm, giải 2 giây, 24 MB RAM. Cả hai khôi phục khớp SHA-256.
+
 ### Cách làm
 
 Bên giải đã có nội dung, nên chỉ cần biết bộ nén gốc đã **chọn** gì. `codec_dfl` chạy lại đúng cách tìm của zlib (chín mức, hai cỡ bảng băm, lazy matching) và chỉ ghi chỗ luồng thật khác đi:
@@ -99,7 +110,7 @@ Bộ mô hình chậm nên số lượt thấp so với fuzz thông thường. �
 ## 5. Chưa làm được
 
 - Archive docx 7,5 MB trong [báo cáo tháng 8](benchmark-260814-2331-pied-piper-deflate-transcode-negative-result-report.md) chưa đo lại.
-- docx do Word tạo mới có **một** file mẫu. Cần thêm file thật.
+- docx mới có một file mẫu trong corpus và một file thật đo riêng, đều nhỏ. Cần thêm file thật, nhất là file công khai để ai cũng kiểm lại được.
 - File lớn: `pip` (`.whl` 1,95 MB) còn 927.448 byte nhưng mất 66 giây để nén, nên `pp` chỉ tự chọn `jpg`/`zip` tới 8 MB. Trên 64 MB, ảnh và luồng nén vắt qua ranh giới block thì để nguyên.
 - Ảnh trong PDF kiểu DCT được tháo, nhưng chưa đo trên PDF thật. JPEG số học và JPEG 12-bit đi qua đường thường.
 - PNG chưa có mô hình riêng cho điểm ảnh, chỉ biết độ dài hàng.
