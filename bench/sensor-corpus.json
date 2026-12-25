@@ -1,0 +1,139 @@
+{
+ "note": "Chosen before anything was measured. `rows`: only the first rows are used. All of it was recorded in operation; none was used to tune a codec.",
+ "files": [
+  {
+   "name": "pv2105-inverter",
+   "file": "pv2105-inverter.csv",
+   "kind": "csv",
+   "what": "one inverter of a PV plant, 2019 on",
+   "source": "PVDAQ, Open Energy Data Initiative (U.S. DOE / NREL)",
+   "license": "CC BY 3.0 US",
+   "url": "https://oedi-data-lake.s3.amazonaws.com/pvdaq/2023-solar-data-prize/2105_OEDI/data/2105_inv01_data.csv",
+   "size": 18700465,
+   "sha256": "9fdc60abd676689bfc2b039dae6a99a3b099112c2968ec80ef06a4884bbced0c"
+  },
+  {
+   "name": "pv2105-environment",
+   "file": "pv2105-environment.csv",
+   "kind": "csv",
+   "what": "weather sensor of the same plant",
+   "source": "PVDAQ, Open Energy Data Initiative (U.S. DOE / NREL)",
+   "license": "CC BY 3.0 US",
+   "url": "https://oedi-data-lake.s3.amazonaws.com/pvdaq/2023-solar-data-prize/2105_OEDI/data/2105_environment_1_data.csv",
+   "size": 4119591,
+   "sha256": "b348c93319b63dda917cbdd3ab1e23fc3e474dd60e42c867de6f3e4811bcc6d8"
+  },
+  {
+   "name": "pv2107-electrical",
+   "file": "pv2107-electrical.csv",
+   "kind": "csv",
+   "what": "24 inverters, 2024, every 5 minutes",
+   "source": "PVDAQ, Open Energy Data Initiative (U.S. DOE / NREL)",
+   "license": "CC BY 3.0 US",
+   "url": "https://oedi-data-lake.s3.amazonaws.com/pvdaq/2023-solar-data-prize/2107_OEDI/data/2107_electrical_data_2024.csv",
+   "size": 63287121,
+   "sha256": "bb2e9f7495e471503daa2c4b4ae9aa053ca4c779d63665afb1c2270daaa243a5"
+  },
+  {
+   "name": "pv2107-irradiance",
+   "file": "pv2107-irradiance.csv",
+   "kind": "csv",
+   "what": "irradiance, 5 minutes, 2017 on",
+   "source": "PVDAQ, Open Energy Data Initiative (U.S. DOE / NREL)",
+   "license": "CC BY 3.0 US",
+   "url": "https://oedi-data-lake.s3.amazonaws.com/pvdaq/2023-solar-data-prize/2107_OEDI/data/2107_irradiance_data.csv",
+   "size": 13990782,
+   "sha256": "f3820b3c705eecabdc76a9a0363b576cae68bc77492891c5da91017d1489031f"
+  },
+  {
+   "name": "pv2107-meter",
+   "file": "pv2107-meter.csv",
+   "kind": "csv",
+   "what": "revenue meter, 15 minutes",
+   "source": "PVDAQ, Open Energy Data Initiative (U.S. DOE / NREL)",
+   "license": "CC BY 3.0 US",
+   "url": "https://oedi-data-lake.s3.amazonaws.com/pvdaq/2023-solar-data-prize/2107_OEDI/data/2107_meter_15m_data.csv",
+   "size": 6319525,
+   "sha256": "7f6c7cf80aae5dd8dd3687a7df95e35d03ffdc5bc0848256a1d76147bce9eb47"
+  },
+  {
+   "name": "pv9068-environment",
+   "file": "pv9068-environment.csv",
+   "kind": "csv",
+   "what": "temperatures of a plant, 93 sensors",
+   "source": "PVDAQ, Open Energy Data Initiative (U.S. DOE / NREL)",
+   "license": "CC BY 3.0 US",
+   "url": "https://oedi-data-lake.s3.amazonaws.com/pvdaq/2023-solar-data-prize/9068_OEDI/data/9068_environment_data_20240101_20250430.csv",
+   "size": 66012711,
+   "sha256": "c8dbc9711b59e2847cdc158989f5a7fcdf93395a18cbd88dddd2ccbde579d867"
+  },
+  {
+   "name": "pv9068-combiner",
+   "file": "pv9068-combiner.csv",
+   "kind": "csv",
+   "what": "DC current and voltage of 24 combiners",
+   "source": "PVDAQ, Open Energy Data Initiative (U.S. DOE / NREL)",
+   "license": "CC BY 3.0 US",
+   "url": "https://oedi-data-lake.s3.amazonaws.com/pvdaq/2023-solar-data-prize/9068_OEDI/data/9068_dc_combiner_data_20240101_20250430.csv",
+   "size": 42514450,
+   "sha256": "7224bd87f9a757e0eb46156ab2653f1757455100f5004e1d8010f980d1539fc3"
+  },
+  {
+   "name": "pv9068-meter",
+   "file": "pv9068-meter.csv",
+   "kind": "csv",
+   "what": "three-phase meter",
+   "source": "PVDAQ, Open Energy Data Initiative (U.S. DOE / NREL)",
+   "license": "CC BY 3.0 US",
+   "url": "https://oedi-data-lake.s3.amazonaws.com/pvdaq/2023-solar-data-prize/9068_OEDI/data/9068_meter_data_20240101_20250430.csv",
+   "size": 14933441,
+   "sha256": "be6662913e7ceb0888b24e6ad16c2b76eba264e2c7c0ba69d36d6e85772157b6"
+  },
+  {
+   "name": "nso-loads-1min",
+   "file": "nso-loads-1min.parquet",
+   "kind": "parquet",
+   "what": "structural loads on solar troughs, 1-minute statistics",
+   "source": "Nevada Solar One wind loads campaign, Open Energy Data Initiative (U.S. DOE / NREL)",
+   "license": "CC BY 3.0 US",
+   "url": "https://oedi-data-lake.s3.amazonaws.com/NSO/loads_1min/year%3D2022/month%3D11/day%3D20/Loads_1min_2022-11-20_00h_to_2022-11-21_00h.parquet",
+   "size": 1903947,
+   "sha256": "f90e2eb690cfad0a2dccf98072a74b7470b1a85980aacb0219e3724a9caca73a"
+  },
+  {
+   "name": "nso-loads-20hz",
+   "file": "nso-loads-20hz.parquet",
+   "kind": "parquet",
+   "what": "the same at 20 Hz, strain gauges and accelerometers",
+   "source": "Nevada Solar One wind loads campaign, Open Energy Data Initiative (U.S. DOE / NREL)",
+   "license": "CC BY 3.0 US",
+   "url": "https://oedi-data-lake.s3.amazonaws.com/NSO/loads_20Hz/year%3D2022/month%3D11/day%3D20/Loads_20Hz_2022-11-20_00h_to_2022-11-21_00h.parquet",
+   "size": 145297893,
+   "sha256": "51867bb5fbbc4b48e7021f45c1895f3876d42454a22122e8fa69ef155ea333ba",
+   "rows": 100000
+  },
+  {
+   "name": "nso-mast-20hz",
+   "file": "nso-mast-20hz.parquet",
+   "kind": "parquet",
+   "what": "wind mast, sonic anemometers at 20 Hz",
+   "source": "Nevada Solar One wind loads campaign, Open Energy Data Initiative (U.S. DOE / NREL)",
+   "license": "CC BY 3.0 US",
+   "url": "https://oedi-data-lake.s3.amazonaws.com/NSO/inflow_mast_20Hz/year%3D2021/month%3D10/day%3D11/Inflow_Mast_20Hz_2021-10-11_00h_to_2021-10-11_23h.parquet",
+   "size": 186521901,
+   "sha256": "1e5d20977c819afc11d4f7296ebac7810a20456bda57dc7919b42e877eccdd36",
+   "rows": 100000
+  },
+  {
+   "name": "noaa-ohare",
+   "file": "noaa-kord-2023.csv",
+   "kind": "noaa",
+   "what": "weather station at Chicago O'Hare, 2023, six quantities",
+   "source": "NOAA Integrated Surface Database",
+   "license": "public, no restriction (NOAA Open Data Dissemination)",
+   "url": "https://noaa-global-hourly-pds.s3.amazonaws.com/2023/72530094846.csv",
+   "size": 8300022,
+   "sha256": "8e3c175a879f9355a663ae3f5496762b5c19edee2f71e7300b8b9a0024e8b0af"
+  }
+ ]
+}
