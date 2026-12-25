@@ -9,6 +9,7 @@ trap 'rm -rf "$TD"' EXIT
 mkdir "$TD/fx" "$TD/packed" "$TD/seeds"
 python3 tests/gen_fixtures.py "$TD/fx"
 python3 tests/gen_packed.py "$TD/packed" small
+python3 tests/gen_csv.py "$TD/fx" small
 if command -v ffmpeg >/dev/null && ffmpeg -loglevel quiet -encoders | grep -q libmp3lame; then
     ffmpeg -loglevel error -y -f lavfi -i "sine=f=330:d=1" -ac 2 -c:a libmp3lame -b:a 96k "$TD/fx/a.mp3" </dev/null
     ffmpeg -loglevel error -y -f lavfi -i "sine=f=330:d=1" -ar 22050 -c:a libmp3lame -b:a 32k "$TD/fx/b.mp3" </dev/null

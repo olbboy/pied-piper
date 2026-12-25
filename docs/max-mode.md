@@ -30,11 +30,27 @@ Codec cũ xem mỗi quyết định nhị phân dưới **một** context. Chọ
 | Phương pháp | File | Thêm gì trên phần chung |
 |---|---|---|
 | `cm` | `codec_cm.c` | context theo 0–8 byte trước, theo từ, theo bản ghi (tự dò độ dài tới 4096), match model |
+| `csv` | `codec_csv.c` | bảng ghi bằng chữ, mã hoá theo từng cột, xem dưới |
 | `tsx` | `codec_tsx.c` | tự dò tới 64 cột; mỗi cột có bộ dự đoán bình phương tối thiểu tự cập nhật |
 | `vidx` | `codec_vidx.c` | hai khung tham chiếu, 10 bộ dự đoán trộn theo sai số lân cận |
 | `mp3` | `codec_mp3.c` | xem dưới |
 
 Với `-x`, mỗi block thử cả phương pháp nhanh lẫn chậm rồi giữ bản nhỏ nhất, kể cả "để nguyên". Một byte đầu block ghi phương pháp đã chọn, nên tệ nhất là thêm 1 byte mỗi block.
+
+## Bảng CSV
+
+Với `-x`, block nào trông như bảng thì được mã hoá theo từng cột. Nhận ra bằng nội dung, không cần đuôi `.csv`: dấu phân cách là phẩy, chấm phẩy, tab hoặc `|`, và ít nhất 90% số hàng có cùng số ô.
+
+**Văn bản vẫn là văn bản.** Đổi sang số rồi nén nghe hợp lý, nhưng đo trên log thật thì lớn hơn, và còn phải nhớ cách viết: `0.50`, `1e-3`, ô trống. Ở đây mỗi ô được giữ nguyên từng ký tự, chỉ đổi thứ tự:
+
+1. Mỗi ô trước hết là một câu hỏi: có đúng như dự đoán không? Dự đoán là ô phía trên, hoặc bước kế tiếp của đồng hồ hay bộ đếm. Đồng hồ đều đặn gần như không tốn gì, kể cả qua nửa đêm và năm mới.
+2. Nếu không đúng, ô được mã hoá từng ký tự. Ngữ cảnh gồm ô phía trên, ô cùng hàng ở hai cột biến động giống nó nhất, và **chữ số kế tiếp theo giá trị dự đoán**.
+3. Giá trị dự đoán đến từ một bộ bình phương tối thiểu số nguyên, nhìn vài hàng trước, hai cột kia, và cùng giờ hôm trước.
+4. Cột nào là tích hay thương của hai cột khác, như công suất bằng áp nhân dòng, thì được nhận ra và dùng làm dự đoán.
+
+Hàng lệch số ô, ngoặc kép có dấu phẩy bên trong, CRLF, dòng cuối thiếu xuống dòng, block cắt giữa hàng đều khôi phục đúng từng byte. Bảng toàn chữ thì thử thêm cả `cm` rồi giữ bản nhỏ hơn. File có xuống dòng nằm trong ô ở quá nhiều hàng không được nhận là bảng, và đi qua `cm` như trước.
+
+RAM khi nén vào khoảng 20–25 lần cỡ block nếu bảng gồm toàn ô rất ngắn, nên cẩn thận với `-b 64` nhiều luồng.
 
 ## Codec MP3
 
@@ -83,17 +99,17 @@ pp c --verify in out.pp   # nén xong đọc lại từ đĩa và so với gốc
 
 Giống v2, khác ở hai điểm: số phiên bản là 3, và mỗi payload bắt đầu bằng một byte phương pháp.
 
-| Mã | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
-|---|---|---|---|---|---|---|---|---|
-| Phương pháp | để nguyên | `ts` | `cm` | `tsx` | `vid` | `vidx` | `mp3` | JPEG/zip |
+| Mã | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|---|
+| Phương pháp | để nguyên | `ts` | `cm` | `tsx` | `vid` | `vidx` | `mp3` | JPEG/zip | `csv` |
 
-Bản `pp` cũ từ chối file v3 bằng thông báo rõ ràng. Block vẫn độc lập với nhau, nên song song và truy cập ngẫu nhiên vẫn còn. `-b` đổi cỡ block từ 1 tới 64 MB (mặc định 4, riêng `jpg` và `zip` là 64 để lấy trọn file): block lớn cho file nhỏ hơn, đổi lại ít việc để chia luồng và tốn RAM hơn.
+Bản `pp` cũ từ chối file v3 bằng thông báo rõ ràng. Bản đã biết v3 nhưng chưa biết mã 8 thì báo block hỏng, nên archive CSV mới cần `pp` mới để giải. Block vẫn độc lập với nhau, nên song song và truy cập ngẫu nhiên vẫn còn. `-b` đổi cỡ block từ 1 tới 64 MB (mặc định 4, riêng `jpg` và `zip` là 64 để lấy trọn file): block lớn cho file nhỏ hơn, đổi lại ít việc để chia luồng và tốn RAM hơn.
 
 ## Bộ test
 
 | Lệnh | Kiểm gì |
 |---|---|
-| `make test` | round-trip của mọi codec và chế độ, MP3 nhiều kiểu kể cả file hỏng, chạy 1 và 4 luồng ra cùng byte, JPEG/zip/PNG tự sinh lành và hỏng, 400 archive bị làm hỏng |
+| `make test` | round-trip của mọi codec và chế độ, MP3 nhiều kiểu kể cả file hỏng, chạy 1 và 4 luồng ra cùng byte, JPEG/zip/PNG và 28 kiểu bảng CSV tự sinh, lành và hỏng, 640 archive bị làm hỏng |
 | `make test-fuzz` | bộ giải v3 dưới ASan + UBSan với block bị phá ngẫu nhiên |
 | `make test-san` | mọi test ở trên, chạy trên bản có ASan và UBSan |
 | `make fuzz` | bốn bộ libFuzzer: bộ giải block, bộ đọc archive, khứ hồi, và lớp đóng gói JPEG/zip |

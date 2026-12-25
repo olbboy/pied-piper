@@ -62,7 +62,7 @@ int main(int argc, char **argv) {
                 for (size_t i = at; i < len && i < at + m; i++) bad[i] = (uint8_t)rnd();
             }
             /* early bytes steer the most, so aim there too */
-            if (r % 4 == 3) bad[rnd() % (len < 24 ? len : 24)] = r % 8 == 3 ? (uint8_t)(rnd() % 8) : (uint8_t)rnd();
+            if (r % 4 == 3) bad[rnd() % (len < 24 ? len : 24)] = r % 8 == 3 ? (uint8_t)(rnd() % 9) : (uint8_t)rnd();
             refused += bm_decode(codec, bad, len, out, n, &g) != 0;
             total++;
             free(bad);

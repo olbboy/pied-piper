@@ -41,6 +41,10 @@ tex = random.Random(8).randbytes(80 * 40)
 pan = b"".join(tex[y * 80 + abs(t - (y < 16)) * 7:][:w] for t in (0, 1)
                for w, h in ((40, 40), (20, 20), (20, 20)) for y in range(h))
 cases.append(("pan", pan, 2, 5))
+for n in ("tidy", "ragged", "quotes", "odd-numbers", "odd-times", "products", "us-dates", "iso-fraction"):
+    p = os.path.join(fx, n + ".csv")
+    if os.path.exists(p):
+        cases.append((n, open(p, "rb").read()[:1000], None, 4))
 for n in sorted(os.listdir(fx)):
     if n.endswith(".mp3"):
         cases.append((n, open(os.path.join(fx, n), "rb").read()[:2000], None, 6))
@@ -53,7 +57,7 @@ for name, data, plain, best in cases:
         if sel is None:
             continue
         w, h = (40, 40) if name == "pan" else (W, H)
-        if sel in (3, 4):
+        if sel in (3, 4) and plain is not None:
             data = data[:800]                   # slow under instrumentation
         put("roundtrip", "%s-%d" % (name, sel), bytes([sel + 126 if sel in (2, 5) else sel, w - 1, h - 1]) + data)
         open(tmp, "wb").write(data)

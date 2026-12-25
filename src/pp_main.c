@@ -859,6 +859,7 @@ static void usage(void) {
         "       omitted: Y4M, MP3, JPEG and zip are recognised by content (the last two\n"
         "       up to 8 MB), .f64 by name, everything else is lz\n"
         "  -x   smallest output: context mixing, some 0.2 to 1 MB/s a thread, both ways\n"
+        "       (tables as text, such as CSV, go column by column)\n"
         "  -b   block size in MB for -x and mp3 (1 to 64, default 4; jpg and zip take\n"
         "       the whole file if they can). Larger is\n"
         "       smaller output, fewer blocks to run in parallel, and more memory\n"
