@@ -45,7 +45,7 @@ Dung lượng tiết kiệm được, càng cao càng tốt:
 - **File `.pp` lạ vẫn cần cẩn thận.** Mọi bộ giải đã qua fuzz theo độ phủ và không còn lỗi bộ nhớ nào được biết, nhưng chưa ai bên ngoài kiểm độc lập. File độc vẫn có thể bắt máy chạy rất lâu, nên hãy đặt giới hạn thời gian và RAM.
 - **`-x`, `mp3`, `jpg` và `zip` mới chỉ thử trên Linux x86-64.** Chưa kiểm trên ARM hay macOS.
 
-> Archive `ts` tạo bằng bản trước ngày 25/12/2026 nên được kiểm bằng `pp t` khi còn giữ file gốc. Bản cũ cũng ghi archive không giải được nếu cột số thập phân có giá trị −0,0; lỗi này tìm ra trên dữ liệu cảm biến thật và đã sửa. Bản cũ có thể ghi archive không giải được nếu cột timestamp micro giây ngắt từ 6 giờ trở lên. Bản hiện tại đã sửa.
+> Nếu có archive `ts` tạo bằng bản cũ hơn bản này, hãy kiểm bằng `pp t` khi còn giữ file gốc. Hai lỗi đã sửa ngày 25/12/2026 từng khiến archive không giải được: cột timestamp micro giây bị ngắt từ 6 giờ trở lên, và cột số thập phân có giá trị −0,0 (tìm ra trên dữ liệu cảm biến thật).
 
 ## Dùng nhanh
 
