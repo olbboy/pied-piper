@@ -451,6 +451,38 @@ static void frame_motion(uint8_t *cur, const uint8_t *prev, const vid_geom_t *g,
                      res + pl[i].off, mvs, cols, VID_MB_SIZE / xs, xs, ys, forward);
 }
 
+int vid_mb_cols(const vid_geom_t *g) { return mb_cols(g->w); }
+size_t vid_mb_count(const vid_geom_t *g) { return mb_count(g); }
+void vid_motion_field(const uint8_t *cur, const uint8_t *prev,
+                      const vid_geom_t *g, vid_mv_t *mvs) {
+    estimate_motion(cur, prev, g, mvs);
+}
+void vid_motion_predict(uint8_t *out, const uint8_t *prev,
+                        const vid_geom_t *g, const vid_mv_t *mvs) {
+    plane_t pl[3];
+    int np = frame_planes(g, pl), cols = mb_cols(g->w), xs, ys;
+    mv_scale(g, &xs, &ys);
+    for (int i = 0; i < np; i++) {
+        int sx = i ? xs : 1, sy = i ? ys : 1, mbw = VID_MB_SIZE / sx, mbh = VID_MB_SIZE / sy;
+        const uint8_t *src = prev + pl[i].off;
+        uint8_t *dst = out + pl[i].off;
+        int w = pl[i].w, h = pl[i].h;
+        for (int y0 = 0; y0 < h; y0 += mbh)
+            for (int x0 = 0; x0 < w; x0 += mbw) {
+                int bw = w - x0 < mbw ? w - x0 : mbw, bh = h - y0 < mbh ? h - y0 : mbh;
+                vid_mv_t v = mvs[(y0 / mbh) * cols + x0 / mbw];
+                int xi, yi, fx, fy;
+                mv_split(v.dx / sx, x0, bw, w, &xi, &fx);
+                mv_split(v.dy / sy, y0, bh, h, &yi, &fy);
+                for (int y = 0; y < bh; y++) {
+                    const uint8_t *pp = src + (size_t)(yi + y) * w + xi;
+                    uint8_t *d = dst + (size_t)(y0 + y) * w + x0;
+                    for (int x = 0; x < bw; x++) d[x] = (uint8_t)mc_sample(pp + x, w, fx, fy);
+                }
+            }
+    }
+}
+
 /* Vectors are coded as a difference against the left neighbour, zigzagged so
  * that 0, -1, 1, -2, 2 map to 0, 1, 2, 3, 4. Neighbouring blocks in real
  * footage move together, so those differences cluster hard on zero.

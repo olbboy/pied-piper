@@ -1,0 +1,81 @@
+# Chế độ tỷ lệ cao: `-x` và codec `mp3`
+
+Tài liệu này mô tả phần thêm vào sau khi đối chiếu với [dx-audio](https://github.com/nclamvn/dx-audio). Số đo nằm ở [báo cáo](../plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md).
+
+Mã được viết mới hoàn toàn. dx-audio và packMP3 dùng LGPL còn repo này dùng MIT, nên không dòng nào được chép từ hai dự án đó. Ý tưởng chung (tháo lớp Huffman, trộn nhiều dự đoán, tự giải thử sau khi nén) là kiến thức công khai. Bảng mã Huffman của MP3 thuộc về chuẩn, lấy từ bản public domain của dr_mp3.
+
+## Khi nào dùng
+
+| Lệnh | Tốc độ mỗi luồng | Dùng khi |
+|---|---|---|
+| `pp c` | như trước | dữ liệu nóng, đường truyền nhanh |
+| `pp c -x` | khoảng 0,2–0,9 MB/s (telemetry 1,6–6), **giải nén chậm gần như nén** | lưu trữ lâu dài, đọc lại hiếm |
+| `pp c file.mp3` | khoảng 0,14 MB/s cả hai chiều | file MP3, được nhận ra theo nội dung |
+
+Không có `-x` thì codec `ts`, `lz` và `vid` vẫn ghi container v2, giống bản trước từng byte.
+
+## Trộn context thay vì chọn một context
+
+Codec cũ xem mỗi quyết định nhị phân dưới **một** context. Chọn context hẹp thì thống kê loãng, chọn rộng thì mất thông tin; tài liệu `vid` đã đo đúng hiện tượng ấy khi tăng từ 32 lên 96 context. Trộn thoát khỏi thế lưỡng nan đó: khoảng 20 context cùng dự đoán, một mạng nhỏ học trọng số ngay trong lúc chạy, và context nào đang loãng thì tự mất tiếng nói.
+
+`src/cm.h` là phần dùng chung:
+
+- mỗi ô là xác suất 22 bit cộng bộ đếm 10 bit, học nhanh lúc đầu rồi chậm dần;
+- nhiều bộ trọng số được chọn theo các ngữ cảnh khác nhau, một tầng trộn cuối gộp chúng lại;
+- hiệu chỉnh cuối (APM) sửa độ lệch có hệ thống của xác suất;
+- **toàn bộ là số nguyên**. Bộ giải phải lặp lại đúng từng phép tính của bộ nén, nên dấu phẩy động là rủi ro: đổi compiler hay cờ build là có thể hỏng archive.
+
+| Phương pháp | File | Thêm gì trên phần chung |
+|---|---|---|
+| `cm` | `codec_cm.c` | context theo 0–8 byte trước, theo từ, theo bản ghi (tự dò độ dài tới 4096), match model |
+| `tsx` | `codec_tsx.c` | tự dò tới 64 cột; mỗi cột có bộ dự đoán bình phương tối thiểu tự cập nhật |
+| `vidx` | `codec_vidx.c` | hai khung tham chiếu, 10 bộ dự đoán trộn theo sai số lân cận |
+| `mp3` | `codec_mp3.c` | xem dưới |
+
+Với `-x`, mỗi block thử cả phương pháp nhanh lẫn chậm rồi giữ bản nhỏ nhất, kể cả "để nguyên". Một byte đầu block ghi phương pháp đã chọn, nên tệ nhất là thêm 1 byte mỗi block.
+
+## Codec MP3
+
+MP3 là hệ số tần số đã lượng tử, ghi bằng bảng Huffman cố định từ đầu thập niên 1990. Codec tháo lớp Huffman, mã hoá lại hệ số bằng mô hình trộn, và khi giải nén thì dựng lại đúng luồng Huffman gốc.
+
+**Phần khác biệt so với packMP3 và dx-audio là đoán bằng tín hiệu.** Hai dự án đó dự đoán *độ lớn* của hệ số từ các hệ số lân cận, còn *dấu* gần như phải lưu nguyên, vì dấu của phép biến đổi MDCT trông như tung đồng xu. Nhưng dấu chỉ ngẫu nhiên khi nhìn từng hệ số riêng lẻ. `mp3_predict.c` làm như sau:
+
+1. chạy ngược filterbank từ các hệ số đã giải, được 32 dải tín hiệu theo thời gian;
+2. khớp một bộ dự đoán tuyến tính bậc 32 (Burg) trên 24 granule gần nhất của mỗi dải;
+3. kéo dài tín hiệu sang granule sắp mã hoá;
+4. chạy xuôi filterbank, được một ước lượng **có dấu** cho từng hệ số.
+
+Với âm thanh có cao độ, ước lượng này đoán đúng dấu nhiều hơn hẳn 50%. Với tiếng ồn thì nó không giúp gì, và bộ trộn học được điều đó.
+
+**Phần thứ hai là tìm đoạn nghe giống.** Nhạc lặp lại, nhưng bit thì không: cùng một nhịp trống rơi vào vị trí khác trong granule là ra hệ số khác. Codec giữ phác thảo phổ (32 dải) của tối đa 16.384 granule mỗi kênh, tìm quãng cũ giống hiện tại nhất, rồi lấy phần tiếp theo của quãng đó làm tham chiếu. Việc tìm chạy hai lần: tầm ngắn cho vòng lặp ngắn, tầm dài cho cả câu nhạc.
+
+File hỏng, bị cắt, nối nhau hay lẫn rác vẫn khôi phục đúng từng byte: khung nào không dựng lại được chính xác thì đi qua đường mã hoá byte thường.
+
+## Kiểm tra archive
+
+```bash
+pp t file.pp              # giải thử, kiểm CRC, không ghi gì
+pp v file.pp goc.dat      # so từng byte với bản gốc
+pp c --verify in out.pp   # nén xong đọc lại từ đĩa và so với gốc
+```
+
+`--verify` bật sẵn cho `-x` và `mp3`. Mô hình thích nghi phức tạp hơn nhiều so với LZ, nên lời hứa lossless cần được kiểm trên chính file của bạn chứ không chỉ trên bộ test. Nếu kiểm thất bại, `pp` xoá archive và thoát khác 0. Tắt bằng `--no-verify` thì thời gian giảm khoảng một nửa.
+
+## Container v3
+
+Giống v2, khác ở hai điểm: số phiên bản là 3, và mỗi payload bắt đầu bằng một byte phương pháp.
+
+| Mã | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|---|
+| Phương pháp | để nguyên | `ts` | `cm` | `tsx` | `vid` | `vidx` | `mp3` |
+
+Bản `pp` cũ từ chối file v3 bằng thông báo rõ ràng. Block vẫn độc lập với nhau, nên song song và truy cập ngẫu nhiên vẫn còn. `-b` đổi cỡ block từ 1 tới 64 MB (mặc định 4): block lớn cho file nhỏ hơn, đổi lại ít việc để chia luồng và tốn RAM hơn.
+
+## Bộ test
+
+| Lệnh | Kiểm gì |
+|---|---|
+| `make test` | round-trip của mọi codec và chế độ, MP3 nhiều kiểu kể cả file hỏng, chạy 1 và 4 luồng ra cùng byte, 160 archive bị làm hỏng |
+| `make test-fuzz` | bộ giải v3 dưới ASan + UBSan với block bị phá ngẫu nhiên |
+| `make bench-max` | tải corpus theo SHA-256 rồi đo |
+| `make bench-max-check` | nén lại và so hash từng archive với bản đã công bố |

@@ -41,6 +41,11 @@ static inline int64_t unzigzag(uint64_t z) {
     return (int64_t)(z >> 1) ^ -(int64_t)(z & 1);
 }
 
+/* Differences of values near the ends of the range do not fit in 63 bits. They
+ * wrap, which is harmless as long as it is defined: the decoder wraps back. */
+static inline int64_t wsub(int64_t a, int64_t b) { return (int64_t)((uint64_t)a - (uint64_t)b); }
+static inline int64_t wadd(int64_t a, int64_t b) { return (int64_t)((uint64_t)a + (uint64_t)b); }
+
 /* Magnitude bucket: 0 for zero, otherwise the number of significant bits. */
 static inline int buck_of(uint64_t z) {
     return z ? 64 - __builtin_clzll(z) : 0;
@@ -101,6 +106,11 @@ static int detect_scale(const double *s, size_t n, int64_t *q, uint8_t *exc,
     return 1;
 }
 
+int ts_to_int(const double *s, size_t n, int64_t *q, uint8_t *exc, int *k, size_t *nexc) {
+    return detect_scale(s, n, q, exc, k, nexc);
+}
+double ts_from_int(int64_t q, int k) { return (double)q / POW10[k]; }
+
 /* ---------------- residual cost, in bits ---------------- */
 
 /* Rough bit cost of a stride and difference order, used only to choose between
@@ -115,11 +125,11 @@ static int detect_scale(const double *s, size_t n, int64_t *q, uint8_t *exc,
 static uint64_t stream_cost(const int64_t *m, size_t n, int stride, int dod) {
     uint64_t cost = 0;
     for (size_t i = (size_t)stride; i < n; i++) {
-        int64_t d = m[i] - m[i - stride];
+        int64_t d = wsub(m[i], m[i - stride]);
         int64_t res = d;
         if (dod) {
-            int64_t pd = (i >= (size_t)stride * 2) ? m[i - stride] - m[i - stride * 2] : 0;
-            res = d - pd;
+            int64_t pd = (i >= (size_t)stride * 2) ? wsub(m[i - stride], m[i - stride * 2]) : 0;
+            res = wsub(d, pd);
         }
         int b = buck_of(zigzag(res));
         cost += (uint64_t)(b ? b + 6 : 1);
@@ -141,6 +151,20 @@ static double get_exception(rc_dec_t *d, ts_model_t *m) {
     for (int b = 0; b < 8; b++)
         u |= (uint64_t)rc_decode_tree(d, m->excb[b], 8) << (b * 8);
     return bits_f64(u);
+}
+
+/* The coder takes 32 bits at a time. Handing it more used to drop the upper ones
+ * without a word: a gap of six hours in a microsecond timestamp column was
+ * enough to write an archive that could not be restored. */
+static void put_bits(rc_enc_t *e, uint64_t v, int n) {
+    if (n > 32) { rc_encode_direct(e, (uint32_t)(v >> 32), n - 32); n = 32; }
+    rc_encode_direct(e, (uint32_t)v, n);
+}
+
+static uint64_t get_bits(rc_dec_t *d, int n) {
+    uint64_t hi = 0;
+    if (n > 32) { hi = (uint64_t)rc_decode_direct(d, n - 32) << 32; n = 32; }
+    return hi | rc_decode_direct(d, n);
 }
 
 /* ---------------- encode ---------------- */
@@ -204,12 +228,12 @@ size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) 
                 if (exc[i]) { put_exception(&e, m, samples[i]); prev_exc = 1; continue; }
                 prev_exc = 0;
             }
-            int64_t d = q[i] - q[i - best_stride];
+            int64_t d = wsub(q[i], q[i - best_stride]);
             int64_t res = d;
             if (best_dod) {
                 int64_t pd = (i >= seed + (size_t)best_stride)
-                           ? q[i - best_stride] - q[i - best_stride * 2] : 0;
-                res = d - pd;
+                           ? wsub(q[i - best_stride], q[i - best_stride * 2]) : 0;
+                res = wsub(d, pd);
             }
             uint64_t z = zigzag(res);
             int b = buck_of(z);
@@ -226,8 +250,7 @@ size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) 
                 uint64_t rest = z & (((uint64_t)1 << (b - 1)) - 1);
                 rc_encode_bit(&e, &m->low[b < 16 ? b : 15],
                               (int)((rest >> (b - 2)) & 1));
-                if (b > 2) rc_encode_direct(&e,
-                    (uint32_t)(rest & (((uint64_t)1 << (b - 2)) - 1)), b - 2);
+                if (b > 2) put_bits(&e, rest & (((uint64_t)1 << (b - 2)) - 1), b - 2);
             }
             prev_buck = b;
         }
@@ -354,7 +377,7 @@ int ts_decode_f64(const uint8_t *in, size_t inlen, double *out, size_t n) {
                 b = (int)rc_decode_tree(&d, m->buck, 7);
                 if (b < 2 || b >= TS_MAXBUCK) { free(q); free(m); return -1; }
                 uint64_t rest = (uint64_t)rc_decode_bit(&d, &m->low[b < 16 ? b : 15]) << (b - 2);
-                if (b > 2) rest |= rc_decode_direct(&d, b - 2);
+                if (b > 2) rest |= get_bits(&d, b - 2);
                 z = ((uint64_t)1 << (b - 1)) | rest;
             }
             }
@@ -362,10 +385,10 @@ int ts_decode_f64(const uint8_t *in, size_t inlen, double *out, size_t n) {
             int64_t dd = res;
             if (use_dod) {
                 int64_t pd = (i >= seed + (size_t)stride)
-                           ? q[i - stride] - q[i - stride * 2] : 0;
-                dd = pd + res;
+                           ? wsub(q[i - stride], q[i - stride * 2]) : 0;
+                dd = wadd(pd, res);
             }
-            q[i] = q[i - stride] + dd;
+            q[i] = wadd(q[i - stride], dd);
             out[i] = (double)q[i] / POW10[k];
             prev_buck = b;
         }

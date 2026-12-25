@@ -95,6 +95,16 @@ EOF
 check "NaN gaps"            ts "$TD/nan-gaps.f64"
 check "all non-finite"      ts "$TD/all-exc.f64"
 check "timestamp interleave" ts "$TD/ts-micros.f64"
+# an outage: one step of eight hours in microseconds needs more than 32 raw bits
+python3 - "$TD" <<'EOF'
+import struct, sys
+ts, out = 1_700_000_000_000_000, []
+for i in range(3000):
+    ts += 8 * 3600 * 1_000_000 if i % 700 == 0 else 1_000_000
+    out.append(float(ts))
+open(sys.argv[1]+"/outage.f64","wb").write(struct.pack("<%dd" % len(out), *out))
+EOF
+check "timestamp outage"    ts "$TD/outage.f64"
 
 # --- vid codec: Y4M and headerless raw, every chroma layout ---
 if command -v ffmpeg >/dev/null; then

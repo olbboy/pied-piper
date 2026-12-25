@@ -4,7 +4,9 @@ Build `make`, test `make test`, test file nặng `make test-heavy`, demo trọn 
 
 ## Sản phẩm là gì
 
-CLI `pp` nén/giải nén lossless, viết bằng C99 thuần (~2.100 dòng, không phụ thuộc thư viện ngoài), ba codec:
+Tài liệu này nói về chế độ thường. Chế độ tỷ lệ cao `-x`, codec `mp3`, lệnh `pp t`/`pp v` và container v3 ở [max-mode.md](max-mode.md).
+
+CLI `pp` nén/giải nén lossless, viết bằng C99 thuần, không phụ thuộc thư viện ngoài. Ba codec của chế độ thường:
 
 | Codec | Dữ liệu mục tiêu | Kỹ thuật |
 |---|---|---|
@@ -123,7 +125,7 @@ Nhưng đó không phải giới hạn của dữ liệu. Bộ nén hiểu đị
 | Dữ liệu | `pp -k lz` | Bộ nén hiểu định dạng |
 |---|---:|---:|
 | JPEG, 54 ảnh | giảm 2,87% | giảm **18,30%** (Lepton) |
-| MP3, 15 file | giảm 0,68% | giảm **15,21%** (dx-audio V2) |
+| MP3, 15 file | giảm 0,68% | giảm 15,21% (dx-audio V2), **18,05%** (`pp -k mp3`) |
 
 H.264 chưa được đo theo cách này.
 
@@ -305,14 +307,21 @@ pied-piper/
 │   ├── y4m.h          # parse header Y4M và geometry raw
 │   ├── codec_ts.{h,c} # codec time-series (INT mode + XOR fallback)
 │   ├── codec_lz.{h,c} # codec LZSS + length/distance entropy coding
-│   └── codec_vid.{h,c}# codec video: MED/temporal/motion + context + range coder
+│   ├── codec_vid.{h,c}# codec video: MED/temporal/motion + context + range coder
+│   ├── block_max.{h,c}# chọn phương pháp cho từng block của container v3
+│   ├── cm*.{h,c}      # trộn context, mã hoá số nguyên, bình phương tối thiểu
+│   ├── codec_cm.{h,c}, codec_tsx.{h,c}, codec_vidx.{h,c}   # lz, ts, vid của -x
+│   └── codec_mp3.{h,c}, mp3_*.{h,c}   # tháo khung MP3, dự đoán, bảng Huffman
 ├── tests/
-│   ├── test-roundtrip.sh   # 23 test: edge case, mọi chroma, corruption sweep
+│   ├── test-roundtrip.sh   # 27 test: edge case, mọi chroma, corruption sweep
+│   ├── test-max.sh         # 58 test cho -x, mp3, t, v, tự nhận codec
+│   ├── test-fuzz.sh, fuzz-decode.c   # phá bộ giải dưới ASan + UBSan
 │   └── test-heavy.sh       # 4GB round-trip + trần RSS
 └── bench/
     ├── gen_corpus.py       # corpus telemetry tổng hợp, có manifest
     ├── gen_video_corpus.sh # corpus video qua ffmpeg (raw y4m + mp4 đã nén)
     ├── demo-video.sh       # pp vs FFV1 vs x264 trên 3 lớp nội dung
+    ├── bench-max.py, max-corpus.json # đo -x và mp3 trên corpus có SHA-256
     ├── benchmark.py        # ratio/throughput/Weissman vs gzip/zstd/lz4
     └── demo.sh             # demo một lệnh
 ```
@@ -327,4 +336,4 @@ Round-trip luôn bit-exact, và CRC32 của toàn stream được kiểm trướ
 
 ## Lộ trình tiếp theo (chưa làm, tránh YAGNI)
 
-Bù chuyển động một phần tư pixel và chia block nhỏ hơn cho `vid` · lazy matching cho lz · cột timestamp int64 riêng cho ts · bindings Python · fuzzing (afl/libFuzzer) bắt buộc trước khi nhận input không tin cậy.
+Bù chuyển động một phần tư pixel và chia block nhỏ hơn cho `vid` · lazy matching cho lz · cột timestamp int64 riêng cho ts · bindings Python · fuzzing theo độ phủ (afl/libFuzzer) bắt buộc trước khi nhận input không tin cậy; `make test-fuzz` mới chỉ phá ngẫu nhiên.
