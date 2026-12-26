@@ -94,8 +94,8 @@ static int get_weight(const uint8_t *in, size_t len, size_t *at, int64_t *w) {
 /* ---------------- both directions ---------------- */
 
 void tsj_free(tsj_rule_t *r) {
-    free(r->known); free(r->lean);
-    r->known = NULL; r->lean = NULL;
+    free(r->known); free(r->lean); free(r->live);
+    r->known = NULL; r->lean = NULL; r->live = NULL;
 }
 
 static int get_source(const uint8_t *in, size_t len, size_t *at, tsj_from_t *from, int op, tsj_col_t *a, tsj_col_t *b) {
@@ -138,9 +138,42 @@ static void add_lively(int32_t *sum, const int32_t *x, size_t n) {
     }
 }
 
+void tsj_weigh_lean(tsj_rule_t *r, int by, size_t n) {
+    if (!by) { free(r->lean); r->lean = NULL; return; }
+    for (size_t i = 0; i < n; i++) r->lean[i] = (int16_t)(r->live[i] * by / (8 * r->nlive));
+}
+
+/* From the strength on. */
+static int load_lean(tsj_rule_t *r, const uint8_t *in, size_t inlen, size_t *at, tsj_from_t *from, int32_t *x, size_t n) {
+    int scale;
+    tsj_col_t a, b;
+    if (inlen - *at < 2) return -1;
+    int by = in[(*at)++], k = r->nlive = in[(*at)++];
+    if (by < 1 || by > 16 || k < 1 || k > MAXLEAN) return -1;
+    r->live = calloc(n + 1, sizeof *r->live);
+    r->lean = malloc((n + 1) * sizeof *r->lean);
+    if (!r->live || !r->lean) return -1;
+    for (int j = 0; j < k; j++) {
+        if (get_source(in, inlen, at, from, OP_ONE, &a, &b) || get_scale(in, inlen, at, &scale)) return -1;
+        narrow(x, OP_ONE, a, b, scale, n);
+        add_lively(r->live, x, n);
+    }
+    tsj_weigh_lean(r, by, n);
+    return 0;
+}
+
+int tsj_add_lean(tsj_rule_t *r, const tsj_head_t *h, tsj_from_t *from, size_t n) {
+    size_t at = 1;
+    int32_t *x = malloc(n * sizeof *x + 4);
+    int rc = x ? load_lean(r, h->b, h->len, &at, from, x, n) : -1;
+    free(x);
+    if (rc) { free(r->lean); free(r->live); r->lean = NULL; r->live = NULL; }
+    return rc;
+}
+
 int tsj_load(tsj_rule_t *r, const uint8_t *in, size_t inlen, size_t *at, int bits, tsj_from_t *from, size_t n) {
     uint64_t v;
-    int32_t *x = NULL, *live = NULL;
+    int32_t *x = NULL;
     int rc = -1, scale;
     tsj_col_t a, b;
     memset(r, 0, sizeof *r);
@@ -150,18 +183,8 @@ int tsj_load(tsj_rule_t *r, const uint8_t *in, size_t inlen, size_t *at, int bit
     if (r->kind == TSJ_SAME && !bits) return -1;
     if (!(x = malloc(n * sizeof *x + 4))) return -1;
     if (lean) {
-        if (inlen - *at < 2) goto done;
-        int by = in[(*at)++], k = in[(*at)++];
-        if (by < 1 || by > 16 || k < 1 || k > MAXLEAN) goto done;
-        live = calloc(n + 1, sizeof *live);
-        r->lean = malloc((n + 1) * sizeof *r->lean);
-        if (!live || !r->lean) goto done;
-        for (int j = 0; j < k; j++) {
-            if (get_source(in, inlen, at, from, OP_ONE, &a, &b) || get_scale(in, inlen, at, &scale)) goto done;
-            narrow(x, OP_ONE, a, b, scale, n);
-            add_lively(live, x, n);
-        }
-        for (size_t i = 0; i < n; i++) r->lean[i] = (int16_t)(live[i] * by / (8 * k));
+        if (load_lean(r, in, inlen, at, from, x, n)) goto done;
+        free(r->live); r->live = NULL;
     }
     if (r->kind == TSJ_USUAL) { rc = lean ? 0 : -1; goto done; }
     if (!(r->known = calloc(n + 1, sizeof *r->known))) goto done;
@@ -208,7 +231,7 @@ int tsj_load(tsj_rule_t *r, const uint8_t *in, size_t inlen, size_t *at, int bit
     }
     rc = 0;
 done:
-    free(x); free(live);
+    free(x);
     if (rc) tsj_free(r);
     return rc;
 }
@@ -220,7 +243,7 @@ done:
 #define NEAR   64                   /* columns considered */
 #define PAIRED 24                   /* and two at a time */
 #define NPEER  6                    /* columns, and pairs, that get as far as the fit */
-#define NPAIR  3
+#define NPAIR  TSJ_NPAIR
 #define NOWN   (2 + TSJ_LAGS)
 #define NREG   (NOWN + (NPEER + NPAIR) * NTERM)
 #define MOST   24                   /* weights in all */
@@ -263,14 +286,15 @@ static void reweigh(fit_t *f, double least) {
     for (size_t i = 0; i < f->m; i++) f->wt[i] = 1 / (u + fabs(f->res[i]));
 }
 static double dot(const double *a, const double *b, size_t m) {
-    double s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+    typedef double two_t __attribute__((vector_size(16), aligned(8)));
+    two_t s = {0, 0}, t = {0, 0};
     size_t i = 0;
     for (; i + 4 <= m; i += 4) {
-        s0 += a[i] * b[i];         s1 += a[i + 1] * b[i + 1];
-        s2 += a[i + 2] * b[i + 2]; s3 += a[i + 3] * b[i + 3];
+        s += *(const two_t *)(a + i) * *(const two_t *)(b + i);
+        t += *(const two_t *)(a + i + 2) * *(const two_t *)(b + i + 2);
     }
-    for (; i < m; i++) s0 += a[i] * b[i];
-    return s0 + s1 + s2 + s3;
+    for (; i < m; i++) s[0] += a[i] * b[i];
+    return s[0] + s[1] + t[0] + t[1];
 }
 /* a in terms of the weights, for all products it takes part in */
 static const double *weighed(fit_t *f, const double *a) {
@@ -327,9 +351,8 @@ static int fit_sum(fit_t *f, int nreg, size_t n, double least) {
     char in[NREG] = {0};
     for (int i = 0; i < nreg; i++) {
         const double *v = weighed(f, f->v[i]);
-        for (int k = 0; k <= i; k++) f->g[i][k] = f->g[k][i] = dot(v, f->v[k], f->m);
         b[i] = f->b[i] = dot(v, f->y, f->m);
-        g[i] = f->g[i][i];
+        g[i] = f->g[i][i] = dot(v, f->v[i], f->m);
     }
     e = dot(weighed(f, f->y), f->y, f->m);
     for (f->np = 0; f->np < MOST; ) {
@@ -342,6 +365,9 @@ static int fit_sum(fit_t *f, int nreg, size_t n, double least) {
         double bits = best < 0 ? 0 : most < e ? log2(e / (e - most)) / 2 : 9;
         if (bits * (double)n < 40 || bits * (double)f->m < 6) break;
         in[best] = 1;
+        const double *v = weighed(f, f->v[best]);
+        for (int i = 0; i < nreg; i++)                 /* the row that is needed, not all of them */
+            if (!in[i]) f->g[best][i] = f->g[i][best] = dot(v, f->v[i], f->m);
         double d = sqrt(g[best]), *q = f->q[f->np], c = b[best] / d;
         for (int i = 0; i < nreg; i++) {
             q[i] = f->g[best][i];
@@ -373,8 +399,8 @@ static int fit_sum(fit_t *f, int nreg, size_t n, double least) {
 }
 
 /* Pairs of columns that together say what this one is, but for a factor. */
-typedef struct { double miss; src_t s; } pair_t;
-static int find_pairs(const tsj_job_t *j, tsj_from_t *from, pair_t *out, int most) {
+static int look_for_pairs(const tsj_job_t *j, tsj_from_t *from, tsj_pair_t *out) {
+    enum { most = NPAIR };
     double x[PAIRED + 1][PROBE], y[PROBE], z[PROBE], usual = 0, mid = 0;
     int m = 0, k = from->left < PAIRED ? from->left : PAIRED, n = 0;
     size_t row[PROBE];
@@ -401,7 +427,10 @@ static int find_pairs(const tsj_job_t *j, tsj_from_t *from, pair_t *out, int mos
             yz += y[i] * z[i]; zz += z[i] * z[i];
         }
         if (bad * 4 > m || !(zz > 0) || zz - zz != 0) continue;
-        double w = yz / zz;
+        double w = yz / zz, some = 1 / usual;
+        for (int i = 0; i < m; i++) { double e = fabs(y[i] - w * z[i]) * some; miss += e < 1 ? e : 1; }
+        if (!(miss < 0.5 * m)) continue;               /* far off: no need for care */
+        miss = 0;
         for (int again = 0; again < 2; again++) {      /* most of them, not all */
             yz = zz = 0;
             for (int i = 0; i < m; i++) {
@@ -415,9 +444,13 @@ static int find_pairs(const tsj_job_t *j, tsj_from_t *from, pair_t *out, int mos
         if (!(miss < 0.25)) continue;
         int at = n < most ? n++ : most;
         for (; at > 0 && miss < out[at - 1].miss; at--) if (at < most) out[at] = out[at - 1];
-        if (at < most) { out[at].miss = miss; out[at].s.op = op; out[at].s.a = a; out[at].s.b = b; }
+        if (at < most) { out[at].miss = miss; out[at].op = op; out[at].a = a; out[at].b = b; }
     }
     return n;
+}
+static int find_pairs(tsj_job_t *j, tsj_from_t *from) {
+    if (j->npair < 0) j->npair = look_for_pairs(j, from, j->pair);
+    return j->npair;
 }
 
 /* The power of two that puts `top` just under 2^30. */
@@ -434,7 +467,7 @@ static void put_source(tsj_head_t *h, src_t s) {
     if (s.op != OP_ONE) put_num(h, (uint64_t)s.b);
 }
 
-int tsj_find_sum(const tsj_job_t *j, tsj_from_t *from, tsj_head_t *h) {
+int tsj_find_sum(tsj_job_t *j, tsj_from_t *from, tsj_head_t *h) {
     if (j->n < 128) return 0;
     fit_t *f = malloc(sizeof *f);
     int ok = 0, nreg = NOWN;
@@ -457,10 +490,9 @@ int tsj_find_sum(const tsj_job_t *j, tsj_from_t *from, tsj_head_t *h) {
     else { memcpy(f->res, f->y, m * sizeof *f->y); f->np = 0; }
 
     /* which columns follow what is left? One at a time, and less what they do */
-    pair_t pair[NPAIR];
-    int near = from->left < NEAR ? from->left : NEAR, np = find_pairs(j, from, pair, NPAIR);
+    int near = from->left < NEAR ? from->left : NEAR, np = find_pairs(j, from);
     f->nsrc = 0;
-    for (int p = 0; p < np; p++) f->src[f->nsrc++] = pair[p].s;
+    for (int p = 0; p < np; p++) f->src[f->nsrc++] = (src_t){j->pair[p].op, j->pair[p].a, j->pair[p].b};
     for (int c = 1; c <= near; c++) {
         tsj_col_t col = from->get(from, c);
         for (size_t i = 0; i < m; i++) f->near[c][i] = gap(at_row(col, f->row[i]), at_row(col, f->row[i] - 1));
@@ -564,20 +596,20 @@ done:
     return ok;
 }
 
-int tsj_find_same(const tsj_job_t *j, tsj_from_t *from, tsj_head_t *h) {
-    pair_t p;
-    if (!j->bits || !find_pairs(j, from, &p, 1) || !(p.miss < 1e-6)) return 0;
+int tsj_find_same(tsj_job_t *j, tsj_from_t *from, tsj_head_t *h) {
+    const tsj_pair_t *p = j->pair;
+    if (!j->bits || !find_pairs(j, from) || !(p->miss < 1e-6)) return 0;
     h->len = 0;
     h->b[h->len++] = TSJ_SAME;
-    h->b[h->len++] = (uint8_t)p.s.op;
-    put_source(h, p.s);
+    h->b[h->len++] = (uint8_t)p->op;
+    put_source(h, (src_t){p->op, p->a, p->b});
     return 1;
 }
 
 /* The columns that are lively when this one is. */
 int tsj_find_lean(const tsj_job_t *j, const int64_t *miss, tsj_from_t *from, const tsj_head_t *was, tsj_head_t *h) {
-    enum { LOOK = 4096, TRY = 16 };
-    size_t n = j->n < LOOK ? j->n : LOOK, first = (j->n - n) / 2;
+    enum { TRY = 16 };
+    size_t n = j->n < ROWS ? j->n : ROWS, first = (j->n - n) / 2;
     int near = from->left < TRY ? from->left : TRY, k = 0, who[MAXLEAN], scale[MAXLEAN];
     double best[MAXLEAN];
     if (!near || n < 128) return 0;

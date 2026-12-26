@@ -31,24 +31,35 @@ typedef struct {
     double fix, unfix;              /* bits: from doubles to whole numbers and back */
     int64_t *known;                 /* from the other columns, a number a row */
     int16_t *lean;                  /* how much livelier than usual they are just now, or NULL */
+    int32_t *live; int nlive;       /* encoder: the same before it is weighed */
 } tsj_rule_t;
 void tsj_free(tsj_rule_t *r);
+
+#define TSJ_HDR 1024
+typedef struct { uint8_t b[TSJ_HDR]; size_t len; } tsj_head_t;
 
 /* Reads what tsj_find wrote, at *at, and works out known[] and lean[] for n
  * rows. Encoder and decoder both get their rule from here. 0, or -1. */
 int tsj_load(tsj_rule_t *r, const uint8_t *in, size_t inlen, size_t *at, int bits, tsj_from_t *from, size_t n);
 
+/* Encoder: adds to a rule the "lean on these" at the start of a head, or weighs
+ * it anew; 0 takes it away. */
+int tsj_add_lean(tsj_rule_t *r, const tsj_head_t *h, tsj_from_t *from, size_t n);
+void tsj_weigh_lean(tsj_rule_t *r, int by, size_t n);
+
 /* Encoder: candidates, each the start of a payload. `own` is the column as the
  * sum sees it, `usual` what the usual guess misses by. */
-#define TSJ_HDR 1024
-typedef struct { uint8_t b[TSJ_HDR]; size_t len; } tsj_head_t;
+#define TSJ_NPAIR 3
+typedef struct { double miss; int op, a, b; } tsj_pair_t;
 typedef struct {
     const double *s; const int64_t *own, *usual; const uint8_t *hole;
     size_t n;
     int bits, scale;                /* bits: own is s times 2^scale, rounded */
+    int npair;                      /* pairs of columns that fit, once looked for; -1 before */
+    tsj_pair_t pair[TSJ_NPAIR];
 } tsj_job_t;
-int tsj_find_sum(const tsj_job_t *j, tsj_from_t *from, tsj_head_t *h);
-int tsj_find_same(const tsj_job_t *j, tsj_from_t *from, tsj_head_t *h);
+int tsj_find_sum(tsj_job_t *j, tsj_from_t *from, tsj_head_t *h);
+int tsj_find_same(tsj_job_t *j, tsj_from_t *from, tsj_head_t *h);
 /* Puts "lean on these" before a head, which may be empty; `miss` is what is left
  * to be coded. The strength is the byte at 1. */
 int tsj_find_lean(const tsj_job_t *j, const int64_t *miss, tsj_from_t *from, const tsj_head_t *was, tsj_head_t *h);
