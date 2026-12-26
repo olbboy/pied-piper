@@ -52,9 +52,9 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 
 ## 8. Cảm biến: tốc độ và phần còn thua
 
-**Đã biết:** từ 26/12/2026, `ts` nén từng cột nhỏ hơn Pcodec mức 8: 17,5% trên 12 bảng gốc và 4,1% trên 9 bảng giữ riêng để kiểm ([báo cáo](plans/reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)). Cả bảng trong một file, có đoán chéo giữa các cột, thì nhỏ hơn 29,6% và 5,1% ([báo cáo](plans/reports/benchmark-261226-1500-pied-piper-ts-join-report.md)). Nó giải chậm hơn khoảng 15 lần, thua ở hai bảng (nso-mast-20hz +0,7%, wearable-bvp +10,7%), và bỏ sót một bảng khi dò số cột (pv2107-meter, +7,1%).
+**Đã biết:** từ 26/12/2026, `ts` nén từng cột nhỏ hơn Pcodec mức 8: 17,5% trên 12 bảng gốc và 4,1% trên 9 bảng giữ riêng để kiểm ([báo cáo](plans/reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)). Cả bảng trong một file, có đoán chéo giữa các cột, thì nhỏ hơn 29,7% và 5,1% ([báo cáo](plans/reports/benchmark-261226-1500-pied-piper-ts-join-report.md)). Nó giải chậm hơn khoảng 15 lần, thua ở hai bảng (nso-mast-20hz +0,6%, wearable-bvp +10,7%), và bỏ sót một bảng khi dò số cột (pv2107-meter, +7,1%).
 
-**Mốc:** không thua Pcodec mức 8 ở bảng nào, đo trên dữ liệu chưa dùng để chỉnh. Mốc xa hơn là OpenZL có huấn luyện: nay lớn hơn `ts` 14,3% trên 10 bảng nó chạy được, nhưng vẫn nhỏ hơn ở pv2105-inverter và pv2107-meter, và giải nhanh hơn nhiều. Cách làm: [ba giai đoạn; xong giai đoạn 1 và 2, giai đoạn 2 trượt một mốc](plans/plan-261225-ts-three-stages.md).
+**Mốc:** không thua Pcodec mức 8 ở bảng nào, đo trên dữ liệu chưa dùng để chỉnh. Mốc xa hơn là OpenZL có huấn luyện: nay lớn hơn `ts` 14,8% trên 10 bảng nó chạy được, nhưng vẫn nhỏ hơn ở pv2105-inverter và pv2107-meter, và giải nhanh hơn nhiều. Cách làm: [ba giai đoạn; xong giai đoạn 1 và 2, giai đoạn 2 trượt một mốc](plans/plan-261225-ts-three-stages.md).
 
 ## 9. Việc nhỏ hơn
 
@@ -64,9 +64,9 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 
 ## Đã xong
 
-- **`ts` nén bảng nhanh hơn** (26/12/2026): 19,7 → 33,4 MB/s một luồng trên 12 bảng cảm biến thật, đổi lấy archive lớn thêm 0,2% ([báo cáo](plans/reports/benchmark-261226-1900-pied-piper-ts-speed-report.md)).
+- **`ts` nén bảng nhanh hơn** (26/12/2026): 20,4 → 30,4 MB/s một luồng trên 12 bảng cảm biến thật, cỡ giữ nguyên ([báo cáo](plans/reports/benchmark-261226-1900-pied-piper-ts-speed-report.md)).
 - **`-x` không còn thua chế độ thường ở `ts`** (26/12/2026): cột dài được thử thêm cách chia đoạn; 12 bảng cảm biến với `-x` nhỏ thêm 0,67% ([báo cáo](plans/reports/benchmark-261226-1700-pied-piper-ts-parts-report.md)).
-- **`ts` đoán chéo giữa các cột** (26/12/2026): 12 bảng cảm biến thật nhỏ thêm 14,8%. Trượt mốc trên tập kiểm (1,0%, đòi 2%), giữ lại theo quyết định của chủ dự án. Còn mở: nén bảng còn chậm hơn trước khoảng một phần ba ([báo cáo](plans/reports/benchmark-261226-1500-pied-piper-ts-join-report.md)).
+- **`ts` đoán chéo giữa các cột** (26/12/2026): 12 bảng cảm biến thật nhỏ thêm 14,8%. Trượt mốc trên tập kiểm (1,0%, đòi 2%), giữ lại theo quyết định của chủ dự án. Còn mở: nén bảng còn chậm hơn trước khoảng 40% ([báo cáo](plans/reports/benchmark-261226-1500-pied-piper-ts-join-report.md)).
 - **`ts` tách bảng ra cột** (26/12/2026): file gộp cả bảng nhỏ đi 2,6 lần trên 12 bảng cảm biến thật, bằng nén từng cột ([báo cáo](plans/reports/benchmark-261226-0600-pied-piper-ts-table-report.md)).
 - **`ts` tìm lưới của cột** (26/12/2026): nhỏ hơn trước 28% trên 12 bảng cảm biến thật, và từ thua Pcodec thành nhỏ hơn nó ([báo cáo](plans/reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)).
 - **CSV theo cột** (25/12/2026): `-x` nhỏ hơn trước 31% trên 9 file cảm biến thật, 238 MB, và nhỏ hơn `xz` 53% ([báo cáo](plans/reports/benchmark-261225-2100-pied-piper-csv-codec-report.md)). Còn mở: tốc độ, hiện 0,2–1 MB/s.

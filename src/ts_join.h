@@ -55,7 +55,6 @@ typedef struct {
     const double *s; const int64_t *own, *usual; const uint8_t *hole;
     size_t n;
     int bits, scale;                /* bits: own is s times 2^scale, rounded */
-    size_t rows;                    /* how many to look at, 4096 at most */
     int npair;                      /* pairs of columns that fit, once looked for; -1 before */
     tsj_pair_t pair[TSJ_NPAIR];
 } tsj_job_t;

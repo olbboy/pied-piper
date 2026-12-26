@@ -79,7 +79,7 @@ Bộ nén và bộ giải dựng dự đoán bằng cùng một hàm, từ cùng
 | dunes-gio-1min | 9,8 | 3,7 | 50 | 58 |
 | **Cả tập A** | 47 | **22** | 135 | **119** |
 
-- **Đã lấy lại một phần:** cùng ngày, nén tập A lên 32 MB/s ([báo cáo](benchmark-261226-1900-pied-piper-ts-speed-report.md)).
+- **Đã lấy lại một phần:** cùng ngày, nén tập A lên 28 MB/s ([báo cáo](benchmark-261226-1900-pied-piper-ts-speed-report.md)).
 - **Giải nhiều luồng:** cột sau phải chờ cột trước, nên lợi ít hơn khi có nhiều quan hệ. san-luc với bốn luồng: 205 MB/s trước, nay 101.
 - **RAM:** bảng 39 cột, 257 MB: giải 28 MB với một luồng (trước 27), 96 MB với bốn (trước 90). Nén 38 MB và 131 MB (trước 32 và 110). Bảng 1 GB cũng vậy: 37 và 130 MB.
 - **Khoảng 1.000 dòng mã C mới.**

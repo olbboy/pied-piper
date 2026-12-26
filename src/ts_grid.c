@@ -1054,7 +1054,7 @@ size_t tsg_write_joined(column_t *c, tsj_from_t *from, uint8_t *out, size_t cap,
     memset(&r, 0, sizeof r);
     head.len = 0;
 
-    tsj_job_t j = {.s = s, .own = c->nn, .usual = usual, .hole = c->hole, .n = n, .bits = c->g.form == F_BITS, .rows = sure ? 2048 : 4096, .npair = -1};
+    tsj_job_t j = {.s = s, .own = c->nn, .usual = usual, .hole = c->hole, .n = n, .bits = c->g.form == F_BITS, .npair = -1};
     if (j.bits) {
         double top = 0;
         int e;

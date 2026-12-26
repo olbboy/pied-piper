@@ -238,7 +238,7 @@ done:
 
 /* ---------------- finding the weights (encoder only) ---------------- */
 
-#define ROWS   4096                 /* looked at, in runs, at most */
+#define ROWS   4096                 /* looked at, in runs */
 #define RUN    512
 #define NEAR   64                   /* columns considered */
 #define PAIRED 24                   /* and two at a time */
@@ -269,8 +269,8 @@ static double gap(double x, double y) { double d = x - y; return d - d == 0 ? d 
 static void choose_rows(fit_t *f, const tsj_job_t *j) {
     size_t first = TSJ_LAGS + 1, of = j->n - first;
     f->m = 0;
-    if (of <= j->rows) { for (size_t i = first; i < j->n; i++) if (!j->hole[i]) f->row[f->m++] = i; return; }
-    size_t runs = j->rows / RUN, skip = (of - RUN) / (runs - 1);
+    if (of <= ROWS) { for (size_t i = first; i < j->n; i++) if (!j->hole[i]) f->row[f->m++] = i; return; }
+    size_t runs = ROWS / RUN, skip = (of - RUN) / (runs - 1);
     for (size_t r = 0; r < runs; r++)
         for (size_t i = first + r * skip, e = i + RUN; i < e; i++) if (!j->hole[i]) f->row[f->m++] = i;
 }
@@ -609,7 +609,7 @@ int tsj_find_same(tsj_job_t *j, tsj_from_t *from, tsj_head_t *h) {
 /* The columns that are lively when this one is. */
 int tsj_find_lean(const tsj_job_t *j, const int64_t *miss, tsj_from_t *from, const tsj_head_t *was, tsj_head_t *h) {
     enum { TRY = 16 };
-    size_t n = j->n < j->rows ? j->n : j->rows, first = (j->n - n) / 2;
+    size_t n = j->n < ROWS ? j->n : ROWS, first = (j->n - n) / 2;
     int near = from->left < TRY ? from->left : TRY, k = 0, who[MAXLEAN], scale[MAXLEAN];
     double best[MAXLEAN];
     if (!near || n < 128) return 0;

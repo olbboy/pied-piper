@@ -34,7 +34,7 @@ int tsg_decode(const uint8_t *in, size_t inlen, double *out, size_t n);
 /* The same with the columns to the left at hand. Encoding gives 0 also when they
  * are of no use; how it compares with the above is for the caller to see, unless
  * it is so much smaller that there is no need (*sure). Where size is all that
- * counts sure is NULL, and the search takes twice the rows. */
+ * counts sure is NULL. */
 size_t tsg_write_joined(tsg_column_t *c, tsj_from_t *from, uint8_t *out, size_t cap, int *sure);
 int tsg_decode_joined(const uint8_t *in, size_t inlen, double *out, size_t n, tsj_from_t *from);
 
