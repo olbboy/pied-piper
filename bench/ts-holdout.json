@@ -1,0 +1,134 @@
+{
+ "note": "Set B: chosen and hashed before any code of ts stage 1 was written, and measured once that code is final. sha256 is over the files joined in this order. Up to 200,000 values a column.",
+ "files": [
+  {
+   "name": "cpap-4normal",
+   "source": "PhysioNet cpap-data-canterbury 1.0.0",
+   "license": "CC BY-SA 4.0",
+   "urls": [
+    "https://physionet-open.s3.amazonaws.com/cpap-data-canterbury/1.0.0/Processed_CSV_Data_Files/4cmH2O_Normal_Breaths/Subject_01_4cmH20_normal_breaths.csv"
+   ],
+   "size": 424713,
+   "sha256": "c02d075517287a53173e7750c0545b70926a03a8c50da7773f73970484f9a136"
+  },
+  {
+   "name": "cpap-4short",
+   "source": "PhysioNet cpap-data-canterbury 1.0.0",
+   "license": "CC BY-SA 4.0",
+   "urls": [
+    "https://physionet-open.s3.amazonaws.com/cpap-data-canterbury/1.0.0/Processed_CSV_Data_Files/4cmH2O_Short_Breaths/Subject_01_4cmH20_short_breaths.csv"
+   ],
+   "size": 357634,
+   "sha256": "eeb77d593062e4763add99c16cc3df52cab777e69f56edcf7292e790d3f3276d"
+  },
+  {
+   "name": "cpap-7long",
+   "source": "PhysioNet cpap-data-canterbury 1.0.0",
+   "license": "CC BY-SA 4.0",
+   "urls": [
+    "https://physionet-open.s3.amazonaws.com/cpap-data-canterbury/1.0.0/Processed_CSV_Data_Files/7cmH2O_Long_Breaths/Subject_01_7cmH20_long_breaths.csv"
+   ],
+   "size": 1540889,
+   "sha256": "fdf5bdc76596cce0c21bb5ae92931fc205e4716d1a072563d6ad734db0abe829"
+  },
+  {
+   "name": "gsod-ohare",
+   "source": "NOAA Global Surface Summary of the Day, 2000-2023",
+   "license": "U.S. government data",
+   "urls": [
+    "https://noaa-gsod-pds.s3.amazonaws.com/2000/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2001/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2002/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2003/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2004/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2005/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2006/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2007/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2008/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2009/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2010/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2011/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2012/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2013/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2014/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2015/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2016/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2017/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2018/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2019/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2020/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2021/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2022/72530094846.csv",
+    "https://noaa-gsod-pds.s3.amazonaws.com/2023/72530094846.csv"
+   ],
+   "size": 2242746,
+   "sha256": "45c08e47b8224dc916c59a3b9617645b8d93ad361591ae91b0d7eae35a6ca182"
+  },
+  {
+   "name": "pvdaq-10100",
+   "source": "PVDAQ, Open Energy Data Initiative (U.S. DOE / NREL)",
+   "license": "CC BY 3.0 US",
+   "urls": [
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10100/year%3D2012/10100_ac_20120909_20121231.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10100/year%3D2013/10100_ac_20130101_20131025.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10100/year%3D2014/10100_ac_20141105_20141231.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10100/year%3D2015/10100_ac_20150101_20151231.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10100/year%3D2016/10100_ac_20160101_20161231.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10100/year%3D2017/10100_ac_20170101_20171231.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10100/year%3D2018/10100_ac_20180101_20181231.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10100/year%3D2019/10100_ac_20190101_20190913.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10100/year%3D2020/10100_ac_20200210_20201104.csv"
+   ],
+   "size": 109682,
+   "sha256": "a2a1d526aa8d1b4b7fe69b157a25ce09b6042c5bd1e7c32d6fd2bb778f167321"
+  },
+  {
+   "name": "pvdaq-10500",
+   "source": "PVDAQ, Open Energy Data Initiative (U.S. DOE / NREL)",
+   "license": "CC BY 3.0 US",
+   "urls": [
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10500/year%3D2015/10500_ac_20151128_20151231.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10500/year%3D2016/10500_ac_20160101_20161231.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10500/year%3D2017/10500_ac_20170101_20171231.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10500/year%3D2018/10500_ac_20180101_20181231.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10500/year%3D2019/10500_ac_20190101_20191231.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10500/year%3D2020/10500_ac_20200101_20201231.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10500/year%3D2021/10500_ac_20210101_20211231.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10500/year%3D2022/10500_ac_20220101_20221231.csv",
+    "https://oedi-data-lake.s3.amazonaws.com/pvdaq/csv/pvdata/system_id%3D10500/year%3D2023/10500_ac_20230101_20230323.csv"
+   ],
+   "size": 120427,
+   "sha256": "8229a82bc78ed4a8df41d8705e6948468b662a4ea7b61a85aea40a62604fe4ea"
+  },
+  {
+   "name": "wearable-bvp",
+   "source": "PhysioNet wearable-device-dataset 1.0.0",
+   "license": "ODC-By 1.0",
+   "urls": [
+    "https://physionet-open.s3.amazonaws.com/wearable-device-dataset/1.0.0/Wearable_Dataset/AEROBIC/S01/BVP.csv"
+   ],
+   "size": 927339,
+   "sha256": "5730b09b8c79faef6625a47d2b9b9bf1cf2732e1a25e6189afc9ea27e6c2d687"
+  },
+  {
+   "name": "wearable-eda",
+   "source": "PhysioNet wearable-device-dataset 1.0.0",
+   "license": "ODC-By 1.0",
+   "urls": [
+    "https://physionet-open.s3.amazonaws.com/wearable-device-dataset/1.0.0/Wearable_Dataset/AEROBIC/S01/EDA.csv"
+   ],
+   "size": 82627,
+   "sha256": "45f8417b1e7caf24a1737fd93f1949dfe4264ab5312c987f9f29a7808731a86c"
+  },
+  {
+   "name": "wearable-temp",
+   "source": "PhysioNet wearable-device-dataset 1.0.0",
+   "license": "ODC-By 1.0",
+   "urls": [
+    "https://physionet-open.s3.amazonaws.com/wearable-device-dataset/1.0.0/Wearable_Dataset/AEROBIC/S01/TEMP.csv"
+   ],
+   "size": 56946,
+   "sha256": "d2901a0f7adb2c544c0798ac60e91002b23925abd9a88261c7b7b77a1c12eea9"
+  }
+ ]
+}
