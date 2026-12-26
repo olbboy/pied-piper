@@ -11,6 +11,11 @@ Quyền đó không bị rút lại. Ai lấy mã từ các phiên bản ấy v�
 | Thành phần | Dùng ở đâu | Nguồn | Giấy phép |
 |---|---|---|---|
 | Bảng mã Huffman của MP3 | `src/mp3_tables.h` | Giá trị do chuẩn ISO/IEC 11172-3 và 13818-3 quy định. Trích bằng cách duyệt bảng giải mã của [dr_mp3](https://github.com/mackron/dr_libs) (David Reid), bản nằm trong miniaudio 1.73 | Tuỳ chọn public domain (Unlicense) hoặc MIT-0 |
+| Khuôn mẫu XML của file Office | `src/office_dict.h` | Các đoạn trích từ [python-docx](https://github.com/python-openxml/python-docx) 1.2.0, [python-pptx](https://github.com/scanny/python-pptx) 1.0.2, [PptxGenJS](https://github.com/gitbrent/PptxGenJS) 3.12.0, [ExcelJS](https://github.com/exceljs/exceljs) 4.4.0, [docx](https://github.com/dolanmiu/docx) 8.5.0 | [MIT](LICENSES/MIT-office-templates.txt) |
+| như trên | như trên | [XlsxWriter](https://github.com/jmcnamara/XlsxWriter) 3.2.0 | [BSD 2-Clause](LICENSES/BSD-2-Clause-XlsxWriter.txt) |
+| như trên | như trên | [Apache POI](https://poi.apache.org/) 5.2.5, [docx4j](https://github.com/plutext/docx4j) 11.4.9, [NPOI](https://github.com/nissl-lab/npoi) 2.7.0 | [Apache 2.0](LICENSES/Apache-2.0.txt) |
+
+Các đoạn trích trong `src/office_dict.h` đã được cắt ngắn và xếp lại. Apache POI: "This product includes software developed by The Apache Software Foundation (https://www.apache.org/)."
 
 Phần này giữ nguyên điều khoản gốc và không bị giấy phép của pied-piper thu hẹp.
 

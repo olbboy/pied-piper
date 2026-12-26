@@ -1451,7 +1451,7 @@
   "codec": "zip",
   "bytes": 252987,
   "sha256": "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
-  "tuned_on": false,
+  "tuned_on": true,
   "source": {
    "pypi": "python-docx==1.2.0"
   }
@@ -1462,7 +1462,7 @@
   "codec": "zip",
   "bytes": 472788,
   "sha256": "160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba",
-  "tuned_on": false,
+  "tuned_on": true,
   "source": {
    "pypi": "python-pptx==1.0.2"
   }
@@ -1473,7 +1473,7 @@
   "codec": "zip",
   "bytes": 43041,
   "sha256": "e298d704a0006dd52f7eda3c5ff899a6cc5584838ff52d39a891425af6ef8509",
-  "tuned_on": false,
+  "tuned_on": true,
   "source": {
    "url": "http://archive.ubuntu.com/ubuntu/pool/universe/e/endless-sky/endless-sky-data_0.10.4-1build2_all.deb",
    "path": "usr/share/games/endless-sky/images/planet/station16.png"

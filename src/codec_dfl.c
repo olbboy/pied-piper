@@ -1,6 +1,7 @@
 /* codec_dfl.c — see codec_dfl.h. */
 #include "codec_dfl.h"
 #include "cm_tree.h"
+#include "dfl_path.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -119,11 +120,13 @@ static void advance(find_t *f, look_t *k, size_t at, int len) {
 /* ---------------- describing one token ---------------- */
 
 enum { F_HIT, F_LIT, F_BEST, F_LEN, F_RANK, F_RANKX, F_DIST, F_LAST, F_TYPE, F_END, F_SAME, F_COUNT,
-       F_ZTREE, F_NLIT, F_NDIST, F_CLEN, F_ZRUN, F_RUN, F_EX, F_ZBL, F_BL, F_NBL, F_PAD, F_PARAM, F_BAD };
+       F_ZTREE, F_NLIT, F_NDIST, F_CLEN, F_ZRUN, F_RUN, F_EX, F_ZBL, F_BL, F_NBL, F_PAD, F_PARAM, F_BAD,
+       F_PHIT, F_PRANK, F_PLIT, F_PCOVER };
 
 struct dflc_model {
     cm_tree_t t;
     find_t    f;
+    dpt_t    *path;            /* NULL until a stream needs it */
     uint32_t  hist;            /* one bit a token: did it go as foreseen? */
     int       lastkind, lastrank;
 };
@@ -141,7 +144,7 @@ dflc_model_t *dflc_new(void) {
 
 void dflc_free(dflc_model_t *m) {
     if (!m) return;
-    free(m->f.head); free(m->f.prev); free(m);
+    free(m->f.head); free(m->f.prev); dpt_free(m->path); free(m);
 }
 
 static uint32_t flag(dflc_model_t *m, cm_ac_t *ac, uint32_t v, int id, uint32_t c) {
@@ -315,6 +318,14 @@ static void set_find(dflc_model_t *m, const uint8_t *p, size_t n, int wbits, int
     m->hist = ~0u; m->lastkind = m->lastrank = 0;
 }
 
+/* The bits behind the last code, with which the stream is complete. */
+static int code_pad(dflc_model_t *m, cm_ac_t *ac, const dfl_t *d, dfl_wr_t *w) {
+    const uint32_t c[CT_N] = {0};
+    int pad = (int)cm_tree_code(&m->t, ac, ac->dec ? 0 : (uint32_t)d->pad, 7, F_PAD, c);
+    if (ac->dec) { dfl_finish(w, pad); if (w->bad || w->pos != w->n) return -1; }
+    return ac->overflow ? -1 : 0;
+}
+
 /* How often a setting guesses wrong over the first tokens. */
 static size_t misses(dflc_model_t *m, const dfl_t *d, int wbits, int param, size_t sample, size_t giveup) {
     set_find(m, d->plain, d->n, wbits, param);
@@ -324,16 +335,168 @@ static size_t misses(dflc_model_t *m, const dfl_t *d, int wbits, int param, size
         const dfl_block_t *q = &d->blk[b];
         if (!q->type) { at += q->count; k.ready = 0; continue; }
         for (size_t i = 0; i < q->count; i++) {
+            if (seen++ >= sample) return bad;
             uint32_t t = d->tok[q->from + i];
             match_t g = foresee(&m->f, &k, at);
             if (t != (g.dist ? (uint32_t)g.len | (uint32_t)g.dist << 16 : 0)) { if (++bad >= giveup) return bad; }
             int len = t ? DFL_LEN(t) : 1;
             advance(&m->f, &k, at, len);
             at += (size_t)len;
-            if (++seen >= sample) return bad;
         }
     }
     return bad;
+}
+
+/* ---------------- encoders that search for the cheapest path ---------------- */
+
+#define RULE0 40               /* first of the settings that stand for a rule */
+
+static void lengths_of(const dfl_block_t *b, uint8_t *lit, uint8_t *dist) {
+    if (b->type == 1) { dfl_fixed(lit, dist); return; }
+    memset(lit, 0, 288); memset(dist, 0, 32);
+    memcpy(lit, b->len, (size_t)b->nlit);
+    memcpy(dist, b->len + b->nlit, (size_t)b->ndist);
+}
+
+static size_t covers(const dfl_t *d, const dfl_block_t *b) {
+    size_t n = 0;
+    if (!b->type) return b->count;
+    for (size_t i = 0; i < b->count; i++) n += d->tok[b->from + i] ? (size_t)DFL_LEN(d->tok[b->from + i]) : 1;
+    return n;
+}
+
+/* The rule that guesses best over the first tokens, or -1 if none comes near a
+ * search that is `bad` times wrong. */
+static int find_rule(dflc_model_t *m, const dfl_t *d, int wbits, size_t sample, size_t bad) {
+    size_t seen = 0, wrong[DPT_RULES] = {0};
+    int best = 0;
+    dpt_begin(m->path, d->plain, d->n, 1u << wbits);
+    for (size_t b = 0; b < d->nblk && seen < sample; b++) {
+        const dfl_block_t *q = &d->blk[b];
+        size_t n = covers(d, q);
+        uint8_t lit[288], dist[32];
+        if (dpt_block(m->path, n)) return -1;
+        if (q->type) lengths_of(q, lit, dist);
+        for (int r = 0; r < DPT_RULES && q->type; r++) {
+            dpt_solve(m->path, lit, 288, dist, 32, DPT_FAR, r);
+            for (size_t i = 0, k = 0; i < q->count && seen + i < sample; i++) {
+                uint32_t t = d->tok[q->from + i];
+                wrong[r] += t != dpt_guess(m->path, k);
+                k += t ? (size_t)DFL_LEN(t) : 1;
+            }
+        }
+        if (q->type) seen += q->count;
+    }
+    for (int r = 1; r < DPT_RULES; r++) if (wrong[r] < wrong[best]) best = r;
+    return wrong[best] < bad * 2 ? best : -1;
+}
+
+/* Codes the token `at` bytes into the block under way, which ends `left` on. */
+static uint32_t code_step(dflc_model_t *m, cm_ac_t *ac, const uint8_t *s, size_t at, size_t from, size_t left, uint32_t tok) {
+    dpt_opt_t o[DPT_OPTS];
+    uint32_t want = dpt_guess(m->path, at), gl = want ? (uint32_t)DFL_LEN(want) : 1, h = m->hist;
+    int n = dpt_options(m->path, at, o), ties = 0, near = 0;
+    while (ties < n && ties < 3 && !o[ties].regret) ties++;
+    near = ties < n && ties < 3 ? (o[ties].regret > 15 ? 15 : (int)o[ties].regret) : 0;
+    uint32_t T = (uint32_t)ties, kind = gl > 6 ? 6 : gl, N = (uint32_t)near | T << 4;
+    const uint32_t c0[CT_N] = {T, T | kind << 2, T | (h & 255) << 2, N, N | kind << 8, T | (h & 7) << 2 | gl << 8,
+                               T | (uint32_t)__builtin_popcount(h) << 2, N | (h & 15) << 8};
+    int hit = (int)cm_tree_code(&m->t, ac, tok == want, 1, F_PHIT, c0);
+    m->hist = h << 1 | (uint32_t)hit;
+    if (hit) return want;
+    /* else one of the others, or a match farther away than it needed to be */
+    int r = 0, k = 0;
+    if (!ac->dec) {
+        for (; k < n && o[k].tok != tok; k++) r += o[k].tok != want;
+        if (k == n || r > 255) r = 255;
+    }
+    const uint32_t c1[CT_N] = {0, T, N, kind, T | kind << 2, gl, (uint32_t)m->lastrank, h & 15};
+    r = (int)cm_tree_code(&m->t, ac, (uint32_t)r, 8, F_PRANK, c1);
+    m->lastrank = r > 7 ? 7 : r;
+    if (r < 255) {
+        if (!ac->dec) return tok;
+        for (k = 0; k < n; k++) if (o[k].tok != want && !r--) return o[k].tok;
+        return ~0u;
+    }
+    const uint32_t c2[CT_N] = {0, gl};
+    if (cm_tree_code(&m->t, ac, !tok, 1, F_PLIT, c2)) return 0;
+    uint32_t len = cm_tree_code(&m->t, ac, (uint32_t)(DFL_LEN(tok) - 3), 8, F_LEN, c2) + 3;
+    uint32_t dst = cm_tree_code(&m->t, ac, (uint32_t)(DFL_DST(tok) - 1), 15, F_DIST, c2) + 1;
+    if (len > left || dst > from + at || match_len(s + at - dst, s + at, (int)len) < (int)len) return ~0u;
+    return len | dst << 16;
+}
+
+/* Tables come before the tokens here. To foresee them, solve the block with the
+ * codes of the last one, and once more with those that would have suited it. */
+static void foresee_codes(dpt_t *p, const uint8_t *lit, const uint8_t *dist, uint32_t *fl, uint32_t *fd) {
+    uint8_t l[288] = {0}, q[32] = {0};
+    dpt_solve(p, lit, 288, dist, 32, 13, DPT_SHORT);
+    dpt_count(p, fl, fd);
+    dfl_tree(fl, DFL_LIT, 15, l); dfl_tree(fd, DFL_DIST, 15, q);
+    dpt_solve(p, l, 288, q, 32, 13, DPT_SHORT);
+    dpt_count(p, fl, fd);
+}
+
+static int run_paths(dflc_model_t *m, cm_ac_t *ac, const dfl_t *d, const uint8_t *p, size_t n, int wbits, int rule, dfl_wr_t *w) {
+    const int dec = ac->dec;
+    uint8_t lit[288], dist[32];
+    uint32_t *tb = NULL;
+    size_t at = 0, tcap = 0;
+    int rc = -1, last = 0;
+    dfl_fixed(lit, dist);
+    dpt_begin(m->path, p, n, 1u << wbits);
+    m->hist = ~0u; m->lastkind = m->lastrank = 0;
+    for (size_t bi = 0; !last; bi++) {
+        dfl_block_t mine, *b = &mine;
+        if (dec) memset(b, 0, sizeof *b); else *b = d->blk[bi];
+        size_t left = n - at, len = dec ? 0 : covers(d, b);
+        const uint32_t ct[CT_N] = {0, left == 0};
+        b->type = (uint8_t)cm_tree_code(&m->t, ac, b->type, 2, F_TYPE, ct);
+        if (b->type > 2) goto done;
+        int all = (int)flag(m, ac, len == left, F_END, 64 | b->type);
+        b->last = (uint8_t)flag(m, ac, b->last, F_LAST, 64 | (uint32_t)all);
+        last = b->last;
+        if (last && !all) goto done;
+        len = all ? left : cm_tree_big(&m->t, ac, (uint32_t)len, F_PCOVER, ct);
+        if (len > left || (b->type ? len > DPT_MAX_BLOCK : len > 65535)) goto done;
+        if (dpt_block(m->path, len)) goto done;
+        if (b->type) {
+            uint32_t fl[DFL_LIT], fd[DFL_DIST];
+            if (b->type == 2) {
+                foresee_codes(m->path, lit, dist, fl, fd);
+                if (code_tables(m, ac, b, fl, fd)) goto done;
+            }
+            uint8_t now[288], dnow[32];
+            lengths_of(b, now, dnow);
+            dpt_solve(m->path, now, 288, dnow, 32, DPT_FAR, rule);
+            if (b->type == 2) { memcpy(lit, now, sizeof lit); memcpy(dist, dnow, sizeof dist); }
+            size_t i = 0;
+            for (size_t k = 0; k < len; i++) {
+                uint32_t t = code_step(m, ac, p + at, k, at, len - k, dec ? 0 : d->tok[b->from + i]);
+                if (t == ~0u || ac->overflow) goto done;
+                if (dec) {
+                    if (i == tcap) {
+                        uint32_t *q = realloc(tb, (tcap = tcap * 2 + 4096) * sizeof *tb);
+                        if (!q) goto done;
+                        tb = q;
+                    }
+                    tb[i] = t;
+                }
+                k += t ? (size_t)DFL_LEN(t) : 1;
+            }
+            b->count = i;
+        } else b->count = len;
+        if (ac->overflow) goto done;
+        if (dec) {
+            dfl_write(w, b, tb, p + at);
+            if (w->bad) goto done;
+        }
+        at += len;
+    }
+    if (at == n) rc = code_pad(m, ac, d, w);
+done:
+    free(tb);
+    return rc;
 }
 
 static int run(dflc_model_t *m, cm_ac_t *ac, const dfl_t *d, const uint8_t *p, size_t n, int wbits, int param, dfl_wr_t *w) {
@@ -407,16 +570,27 @@ static int run(dflc_model_t *m, cm_ac_t *ac, const dfl_t *d, const uint8_t *p, s
             if (w->bad) goto done;
         }
     }
-    if (at != n) goto done;
-    {
-        const uint32_t c[CT_N] = {0};
-        int pad = (int)cm_tree_code(&m->t, ac, dec ? 0 : (uint32_t)d->pad, 7, F_PAD, c);
-        if (dec) { dfl_finish(w, pad); if (w->bad || w->pos != w->n) goto done; }
-    }
-    rc = ac->overflow ? -1 : 0;
+    if (at == n) rc = code_pad(m, ac, d, w);
 done:
     free(tb);
     return rc;
+}
+
+static int run_either(dflc_model_t *m, cm_ac_t *ac, const dfl_t *d, int wbits, int param) {
+    const uint32_t c[CT_N] = {0};
+    cm_tree_code(&m->t, ac, (uint32_t)param, 6, F_PARAM, c);
+    if (param >= RULE0) return run_paths(m, ac, d, d->plain, d->n, wbits, param - RULE0, NULL);
+    return run(m, ac, d, d->plain, d->n, wbits, param, NULL);
+}
+
+/* The size a stream comes to with a setting, leaving the model as it was. */
+static size_t trial(dflc_model_t *m, const dfl_t *d, int wbits, int param, const cm_tree_t *was, uint8_t *sink, size_t cap) {
+    cm_ac_t ac;
+    cm_enc_init(&ac, sink, cap);
+    int rc = run_either(m, &ac, d, wbits, param);
+    size_t n = rc ? 0 : cm_enc_flush(&ac);
+    m->t = *was;
+    return n ? n : ~(size_t)0;
 }
 
 int dflc_encode(dflc_model_t *m, cm_ac_t *ac, const dfl_t *d, int wbits) {
@@ -433,16 +607,36 @@ int dflc_encode(dflc_model_t *m, cm_ac_t *ac, const dfl_t *d, int wbits) {
         if (b < bad) { bad = b; param = param % 10 + v; }
     }
     if (param < 20 && d->nblk > 1 && d->blk[0].count == 32767) param += 20;
-    const uint32_t c[CT_N] = {0};
-    cm_tree_code(&m->t, ac, (uint32_t)param, 6, F_PARAM, c);
-    return run(m, ac, d, d->plain, d->n, wbits, param, NULL);
+    /* worth a look unless zlib explains nearly all of it */
+    size_t few = d->ntok < 6000 ? d->ntok : 6000;
+    int fits = bad > 8 && bad * 400 > few && (m->path || (m->path = dpt_new()) != NULL);
+    for (size_t b = 0; b < d->nblk && fits; b++) fits = covers(d, &d->blk[b]) <= DPT_MAX_BLOCK;
+    int rule = -1;
+    if (fits) rule = find_rule(m, d, wbits, 30000, misses(m, d, wbits, param, 30000, ~(size_t)0));
+    if (rule >= 0) {
+        size_t cap = d->ntok * 4 + 65536;
+        cm_tree_t *was = malloc(sizeof *was);
+        uint8_t *sink = malloc(cap);
+        if (was && sink) {
+            *was = m->t;
+            size_t a = trial(m, d, wbits, param, was, sink, cap);
+            if (trial(m, d, wbits, RULE0 + rule, was, sink, cap) < a) param = RULE0 + rule;
+        }
+        free(was); free(sink);
+        if (!was || !sink) return -1;
+    }
+    return run_either(m, ac, d, wbits, param);
 }
 
 int dflc_decode(dflc_model_t *m, cm_ac_t *ac, const uint8_t *plain, size_t nplain, int wbits,
                 uint8_t *out, size_t n) {
     const uint32_t c[CT_N] = {0};
     int param = (int)cm_tree_code(&m->t, ac, 0, 6, F_PARAM, c);
-    if (param >= 40 || param % 10 == 0) return -1;
     dfl_wr_t w = {out, n, 0, 0, 0, 0};
+    if (param >= RULE0 && param < RULE0 + DPT_RULES) {
+        if (!m->path && !(m->path = dpt_new())) return -1;
+        return run_paths(m, ac, NULL, plain, nplain, wbits, param - RULE0, &w);
+    }
+    if (param >= RULE0 || param % 10 == 0) return -1;
     return run(m, ac, NULL, plain, nplain, wbits, param, &w);
 }

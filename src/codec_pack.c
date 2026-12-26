@@ -1,6 +1,7 @@
 /* codec_pack.c — see codec_pack.h.
  *
  * Block payload, all sizes seven bits a byte:
+ *   for the newer model of text: a zero, and which dictionaries it starts from
  *   size and coded size of the plan, the plan
  *   size and coded size of the text, the text
  *   size of the noise, the noise: bytes that no model would make smaller
@@ -14,6 +15,7 @@
 #include "codec_dfl.h"
 #include "codec_jpg.h"
 #include "crc32.h"
+#include "office_dict.h"
 #include "pack_dict.h"
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +44,7 @@ static size_t text_limit(size_t n) {
 
 typedef struct { int stride, unit; } shape_t;
 static const shape_t plain = {4, 1};
+#define DATA_MIN 4096
 #define NOISE 1                /* a stride no text has */
 
 typedef struct {
@@ -61,15 +64,32 @@ typedef struct {
     const uint8_t *pp, *pend, *tp, *tend;
 } pk_t;
 
-static size_t dictionary(uint8_t **out) {
+/* The office formats, told by a name in their directory. */
+#define FAMILIES 3
+static const struct { const char *sign, *p; size_t n; } family[FAMILIES] = {
+    {"word/document", dict_docx, sizeof dict_docx - 1}, {"xl/workbook", dict_xlsx, sizeof dict_xlsx - 1},
+    {"ppt/presentation", dict_pptx, sizeof dict_pptx - 1},
+};
+
+static int holds(const uint8_t *p, size_t n, const char *s) {
+    size_t l = strlen(s);
+    for (const uint8_t *e = p + n, *q = p; (size_t)(e - q) >= l && (q = memchr(q, s[0], (size_t)(e - q) - l + 1)); q++)
+        if (!memcmp(q, s, l)) return 1;
+    return 0;
+}
+
+/* Those of `which`, a bit each, and what serves everything. */
+static size_t dictionary(int which, uint8_t **out) {
     static const struct { const void *p; size_t n; } part[] = {
         {dict_office, sizeof dict_office - 1}, {dict_jpeg_a, sizeof dict_jpeg_a}, {dict_dc0, sizeof dict_dc0},
         {dict_ac0, sizeof dict_ac0}, {dict_dc1, sizeof dict_dc1}, {dict_ac1, sizeof dict_ac1}, {dict_jpeg_b, sizeof dict_jpeg_b},
     };
     size_t n = 0, k = sizeof part / sizeof *part;
     for (size_t i = 0; i < k; i++) n += part[i].n;
+    for (int i = 0; i < FAMILIES; i++) if (which >> i & 1) n += family[i].n;
     uint8_t *d = *out = malloc(n);
     if (!d) return 0;
+    for (int i = 0; i < FAMILIES; i++) if (which >> i & 1) { memcpy(d, family[i].p, family[i].n); d += family[i].n; }
     for (size_t i = 0; i < k; i++) { memcpy(d, part[i].p, part[i].n); d += part[i].n; }
     return n;
 }
@@ -160,11 +180,21 @@ static void free_pk(pk_t *k) {
 
 /* ---------------- taking apart ---------------- */
 
+/* Metafiles, bitmaps, settings of printers: XML has no control characters. */
+static int is_data(const uint8_t *p, size_t n) {
+    size_t c = 0, m = n < 65536 ? n : 65536;
+    for (size_t i = 0; i < m; i++) c += p[i] < 9 || (p[i] > 13 && p[i] < 32);
+    return c > m / 32;
+}
+
 static void add_part(pk_t *k, const uint8_t *p, size_t n, shape_t s) {
     if (!n) return;
     int loud = s.stride == NOISE;
     jpg_put(loud ? &k->noise : &k->text, p, n);
-    if (s.stride == plain.stride && s.unit == plain.unit && n >= 16384) s.stride = cmc_stride(p, n);
+    if (s.stride == plain.stride && s.unit == plain.unit) {
+        if (n >= 16384) s.stride = cmc_stride(p, n);
+        if (s.stride == plain.stride && n >= DATA_MIN && is_data(p, n)) s.unit = CMC_DATA;
+    }
     if (k->nseg) {
         cmc_seg_t *l = &k->seg[k->nseg - 1];
         /* short stretches go along with what came before */
@@ -407,6 +437,18 @@ static void take_apart(pk_t *k, const uint8_t *p, size_t n, int depth, shape_t s
     jpg_put_num(&k->plan, P_END);                    /* a node that ends in a piece */
 }
 
+/* The older model of text makes no difference between text and data. */
+static void one_kind(pk_t *k) {
+    size_t n = 0;
+    for (size_t i = 0; i < k->nseg; i++) {
+        cmc_seg_t s = k->seg[i];
+        if (s.stride == plain.stride && s.unit == CMC_DATA) s.unit = plain.unit;
+        if (n && k->seg[n - 1].stride == s.stride && k->seg[n - 1].unit == s.unit) k->seg[n - 1].len += s.len;
+        else k->seg[n++] = s;
+    }
+    k->nseg = n;
+}
+
 /* Leaves the parts that are text, as codec_cm wants them. */
 static size_t quiet(pk_t *k) {
     size_t n = 0;
@@ -424,7 +466,11 @@ size_t pack_encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap, int an
     cm_enc_init(&k.ac, a, n + 65536);
     take_apart(&k, in, n, 0, plain);
     if (!(k.pieces || anyway) || k.bad || k.plan.bad || k.text.bad || k.noise.bad) goto done;
-    size_t na = cm_enc_flush(&k.ac), nd = dictionary(&dict);
+    int which = 0;
+    for (int i = 0; i < FAMILIES; i++) which |= holds(k.text.p, k.text.n, family[i].sign) << i;
+    const int newer = which != 0;     /* nothing else gains from it */
+    if (!newer) one_kind(&k);
+    size_t na = cm_enc_flush(&k.ac), nd = dictionary(which, &dict);
     if (k.ac.overflow || !nd) goto done;
 
     /* the parts of the text go in front of the plan */
@@ -437,10 +483,12 @@ size_t pack_encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap, int an
     size_t ns = quiet(&k);
     uint8_t *c = malloc(n + 65536);
     if (c && !plan.bad) {
+        const uint8_t mark[2] = {0, (uint8_t)which};
+        if (newer) jpg_put(&all, mark, 2);
         cmc_seg_t one = {plan.n, 4, 1};
-        size_t nc = cmc_encode_segs(NULL, 0, plan.p, plan.n, &one, 1, c, n + 65536);
+        size_t nc = cmc_encode_segs(0, NULL, 0, plan.p, plan.n, &one, 1, c, n + 65536);
         jpg_put_num(&all, plan.n); jpg_put_num(&all, nc); jpg_put(&all, c, nc);
-        size_t nt = k.text.n ? cmc_encode_segs(dict, nd, k.text.p, k.text.n, k.seg, ns, c, n + 65536) : 0;
+        size_t nt = k.text.n ? cmc_encode_segs(newer, dict, nd, k.text.p, k.text.n, k.seg, ns, c, n + 65536) : 0;
         jpg_put_num(&all, k.text.n); jpg_put_num(&all, nt); jpg_put(&all, c, nt);
         jpg_put_num(&all, k.noise.n); jpg_put(&all, k.noise.p, k.noise.n);
         jpg_put(&all, a, na);
@@ -571,13 +619,17 @@ int pack_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n) {
     uint8_t *plan = NULL, *text = NULL, *both = NULL, *dict = NULL;
     cmc_seg_t *order = NULL;
     uint64_t np, nc, nt, ntc, nz;
-    int rc = -1;
+    int rc = -1, which = 0, newer = inlen > 2 && !in[0];
+    if (newer) {
+        which = in[1]; in += 2;
+        if (which >> FAMILIES) return -1;
+    }
     if (jpg_get_num(&in, end, &np) || jpg_get_num(&in, end, &nc) || nc > (uint64_t)(end - in) ||
         !np || np > n * 4 + (1 << 20)) return -1;
     plan = malloc((size_t)np);
     if (!plan) return -1;
     cmc_seg_t one = {(size_t)np, 4, 1};
-    if (cmc_decode_segs(NULL, 0, in, (size_t)nc, &one, 1, plan, (size_t)np)) goto done;
+    if (cmc_decode_segs(0, NULL, 0, in, (size_t)nc, &one, 1, plan, (size_t)np)) goto done;
     in += nc;
     if (jpg_get_num(&in, end, &nt) || jpg_get_num(&in, end, &ntc) || ntc > (uint64_t)(end - in) ||
         nt > n + text_limit(n)) goto done;
@@ -585,7 +637,7 @@ int pack_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n) {
     if (num(&k, &k.nseg, (size_t)np)) goto done;
     k.seg = malloc((k.nseg + 1) * sizeof *k.seg);
     text = malloc((size_t)nt + 1);
-    size_t nd = dictionary(&dict);
+    size_t nd = dictionary(which, &dict);
     if (!k.seg || !text || !nd) goto done;
     for (size_t i = 0; i < k.nseg; i++) {
         size_t s, u;
@@ -596,7 +648,7 @@ int pack_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n) {
     if (!order) goto done;
     memcpy(order, k.seg, k.nseg * sizeof *order);
     size_t no = k.nseg, ns = quiet(&k);
-    if (nt && cmc_decode_segs(dict, nd, in, (size_t)ntc, k.seg, ns, text, (size_t)nt)) goto done;
+    if (nt && cmc_decode_segs(newer, dict, nd, in, (size_t)ntc, k.seg, ns, text, (size_t)nt)) goto done;
     in += ntc;
     if (jpg_get_num(&in, end, &nz) || nz > (uint64_t)(end - in)) goto done;
     if (nz) {                                        /* shuffle the two together again */

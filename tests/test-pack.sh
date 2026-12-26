@@ -51,6 +51,21 @@ cat "$TD/in/j-420.jpg" "$TD/in/j-prog.jpg" "$TD/in/j-444.jpg" > "$TD/three"
 [ "$(size -b 1 -k jpg "$TD/three")" -lt $(($(wc -c < "$TD/three") * 72 / 100)) ] || fail "several images in one block"
 ok "several images in one block"
 
+# --- encoders that search for the cheapest way, office files, older archives ---
+python3 - "$TD" <<'EOF'
+import base64, io, sys, zipfile
+z = zipfile.ZipFile(io.BytesIO(base64.b64decode(open("tests/office.b64").read())))
+z.extractall(sys.argv[1] + "/office")
+EOF
+plain=$(size -k zip "$TD/office/zlib.zip")
+for e in 7z5 7z9 libdeflate zopfli; do
+    sh "$TD/rt.sh" "$PP" "$TD/office/$e.zip" "$TD" "-k zip" || fail "$e"
+    [ "$(size -k zip "$TD/office/$e.zip")" -lt $((plain * 122 / 100)) ] || fail "$e: its choices cost too much"
+done
+ok "zip files by 7-Zip, libdeflate and Zopfli, foreseen"
+$PP d -q "$TD/office/old.pp" "$TD/old.zip" && cmp -s "$TD/old.zip" "$TD/office/7z9.zip" || fail "archive of the older text model"
+ok "archives from before the office dictionaries"
+
 # --- a damaged archive never comes back as a wrong file ---
 python3 - "$PP" "$TD" <<'EOF' || fail "damage accepted"
 import os, random, subprocess, sys
@@ -58,7 +73,7 @@ from concurrent.futures import ThreadPoolExecutor
 pp, td = sys.argv[1:]
 r = random.Random(9)
 jobs = []
-for name in ("j-420.jpg", "j-prog.jpg", "z-document.docx", "z-picture.png", "z-level9.gz", "z-fixed.zz"):
+for name in ("../office/7z9.zip", "../office/zopfli.zip", "j-420.jpg", "j-prog.jpg", "z-document.docx", "z-picture.png", "z-level9.gz", "z-fixed.zz"):
     arc, orig = td + "/x.pp", open(td + "/small/" + name, "rb").read()
     subprocess.run([pp, "c", "-q", "-k", "zip", td + "/small/" + name, arc], check=True)
     good = open(arc, "rb").read()

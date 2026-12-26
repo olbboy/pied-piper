@@ -23,9 +23,12 @@ int cmc_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n);
 int cmc_stride(const uint8_t *in, size_t n);       /* a likely row length */
 #define CMC_MAX_STRIDE (1 << 20)
 typedef struct { size_t len; int stride, unit; } cmc_seg_t;
-size_t cmc_encode_segs(const uint8_t *dict, size_t nd, const uint8_t *in, size_t n,
+/* With `text`, stretches of stride 4 are read as XML, unless their unit says that
+ * they are data of some other kind; it is part of the format. */
+#define CMC_DATA 2
+size_t cmc_encode_segs(int text, const uint8_t *dict, size_t nd, const uint8_t *in, size_t n,
                        const cmc_seg_t *seg, size_t nseg, uint8_t *out, size_t cap);
-int cmc_decode_segs(const uint8_t *dict, size_t nd, const uint8_t *in, size_t inlen,
+int cmc_decode_segs(int text, const uint8_t *dict, size_t nd, const uint8_t *in, size_t inlen,
                     const cmc_seg_t *seg, size_t nseg, uint8_t *out, size_t n);
 
 #endif /* PP_CODEC_CM_H */

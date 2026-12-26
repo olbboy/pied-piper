@@ -59,6 +59,9 @@ int  dfl_runs(const uint8_t *len, int nlit, int ndist, int joined, uint16_t *rle
 
 int  dfl_len_code(int len);
 int  dfl_dist_code(int dist);
+int  dfl_len_extra(int code);            /* bits that follow the code */
+int  dfl_dist_extra(int code);
+void dfl_fixed(uint8_t lit[288], uint8_t dist[32]);    /* lengths of the fixed codes */
 extern const uint8_t dfl_bl_order[19];
 
 #endif /* PP_DEFLATE_H */

@@ -17,6 +17,13 @@ if command -v ffmpeg >/dev/null && ffmpeg -loglevel quiet -encoders | grep -q li
 fi
 python3 tests/fuzz/gen_seeds.py ./pp "$TD/fx" "$TD/seeds"
 cp tests/fuzz/found/*.pp "$TD/seeds/archive/"
+python3 - "$TD" <<'EOF'
+import base64, io, sys, zipfile
+z = zipfile.ZipFile(io.BytesIO(base64.b64decode(open("tests/office.b64").read())))
+for n in z.namelist():
+    open(sys.argv[1] + ("/seeds/archive/" if n.endswith(".pp") else "/packed/") + n, "wb").write(z.read(n))
+EOF
+for f in 7z9 zopfli; do ./pp c -q -k zip "$TD/packed/$f.zip" "$TD/seeds/archive/$f.pp"; done
 mkdir "$TD/seeds/pack"
 for f in "$TD/packed"/*; do { printf '\0'; cat "$f"; } > "$TD/seeds/pack/$(basename "$f")"; done
 case " $* " in *" pack "*) PP_SEED_DIR="$TD/seeds/pack" ./fuzz-pack "$TD/seeds/pack"/* >/dev/null 2>&1 || true ;; esac

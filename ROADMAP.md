@@ -10,9 +10,11 @@ Mỗi mục ghi điều đã đo được và mốc cần vượt, để biết 
 
 ## 2. Zip và docx thật
 
-**Đã biết:** giảm 56,83% trên 8 file ([báo cáo](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md)), nhưng chỉ có một docx trong corpus. Một docx thật đo riêng giảm 65,5%. 7-Zip và Zopfli tốn 6% cỡ luồng để ghi phần đoán sai, còn zlib chỉ vài byte.
+**Đã biết:** từ 26/12/2026, 84 file văn phòng thật giữ riêng để kiểm giảm 58,49%, so với 48,10% của preflate + Lepton + `zpaq -m5` ([báo cáo](plans/reports/benchmark-261226-1100-pied-piper-office-report.md)). Phần đoán sai của 7-Zip còn 1–2% cỡ luồng. Cả hai mốc cũ đều đạt; archive docx 7,5 MB từng thất bại thì chưa đo được vì không có file. Mọi file đo đều từ một nguồn (Apache POI).
 
-**Mốc:** đo trên archive docx 7,5 MB từng thất bại và ít nhất 20 file văn phòng thật; phần đoán sai của 7-Zip dưới 4%.
+**Còn thua:** ececapstonespring2012.pptx, 100.266 so với 62.108 byte. Ảnh chụp màn hình bung hơn 80 lần, vượt giới hạn 24 lần cỡ file cộng 4 MB nên phần còn lại không được mở.
+
+**Mốc:** mở hết ảnh loại đó mà file độc vẫn không bắt được bộ giải chạy lâu hơn hiện nay; đo thêm trên file từ một nguồn khác POI.
 
 ## 3. Tốc độ của `-x` và `mp3`
 
