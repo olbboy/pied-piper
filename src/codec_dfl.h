@@ -14,6 +14,8 @@ typedef struct dflc_model dflc_model_t;
 
 dflc_model_t *dflc_new(void);          /* serves any number of streams in turn */
 void dflc_free(dflc_model_t *m);
+/* Data that may still go through the slow search for the cheapest path. */
+void dflc_limit(dflc_model_t *m, size_t most);
 
 /* `wbits`: window size of the stream, from its zlib header, or 15. 0 on success. */
 int dflc_encode(dflc_model_t *m, cm_ac_t *ac, const dfl_t *d, int wbits);

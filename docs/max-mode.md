@@ -89,6 +89,12 @@ docx, xlsx và pptx nào cũng chép lại cùng một bộ theme, kiểu chữ 
 
 Với các file này, mô hình byte còn biết mình đang ở đâu trong XML (`cm_xml.h`): thẻ nào đang mở, thuộc tính nào, và lần trước cùng chỗ đó đã ghi gì. JPEG, PNG và zip thường không dùng phần này, archive của chúng không đổi.
 
+### Đoạn lặp dài và giới hạn an toàn
+
+Khi một đoạn đã lặp đúng 1.600 byte, codec ghi nó còn lặp bao xa rồi chép cả đoạn, không chạy mô hình. Ảnh chụp màn hình phần lớn là như vậy.
+
+Một block n byte được bung ra tối đa 128n + 16 MB. Trong đó số byte phải chạy qua mô hình vẫn không quá 25n + 4 MB, và không gì vượt 256 MB. Nhờ vậy file độc không kéo dài được phần tốn thời gian. File Office luôn dùng cách này; file khác chỉ dùng khi bung quá 24n + 4 MB.
+
 Adler-32, CRC-32, kích thước và mục lục của zip, CRC của khung PNG đều tính lại từ nội dung nên không lưu.
 
 Với `-x`, codec tổng quát cũng thử cách này, nên file tar chứa ảnh hay docx vẫn có lãi.

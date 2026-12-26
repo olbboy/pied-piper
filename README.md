@@ -26,7 +26,7 @@ Dung lượng tiết kiệm được, càng cao càng tốt:
 |---|---:|---:|---:|
 | JPEG từ Scratch, 54 ảnh | 2,87% | **22,19%** | 18,30% (Lepton) |
 | JPEG từ endless-sky, 18 ảnh | 0,99% | **20,68%** | 15,24% (Lepton) |
-| docx, xlsx, pptx **thật**, 84 file | – | **58,49%** | 48,10% (preflate + Lepton + `zpaq -m5`) |
+| docx, xlsx, pptx **thật**, 84 file | – | **59,06%** | 48,10% (preflate + Lepton + `zpaq -m5`) |
 | MP3 độc lập, 15 file | 0,68% | **18,05%** | 15,21% (dx-audio V2) |
 | MP3 của dx-audio, 10 file | 10,29% | **28,24%** | 26,78% (dx-audio V2) |
 | Byte tổng quát, 6 file | 73,03% | **81,80%** | 80,98% (`zpaq -m5`) |
@@ -37,7 +37,7 @@ Dung lượng tiết kiệm được, càng cao càng tốt:
 
 ¹ OpenZL **có huấn luyện trước** chỉ chạy xong 10 trong 12 bảng. Trên 10 bảng đó nó đạt 92,45%, `-x` 93,36%, `pp` thường 92,27%.
 
-"Tốt nhất" là `-x`, hoặc codec riêng với MP3, JPEG và zip; ba loại này được nhận ra tự động. Số từng file ở báo cáo [file văn phòng](plans/reports/benchmark-261226-1100-pied-piper-office-report.md), báo cáo [JPEG và zip](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md) và báo cáo [các nhóm còn lại](plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md), báo cáo [cảm biến thật](plans/reports/benchmark-261225-2000-pied-piper-real-sensor-data-report.md), báo cáo [`ts` mới](plans/reports/benchmark-261226-0400-pied-piper-ts-grid-report.md), báo cáo [bảng nhiều cột](plans/reports/benchmark-261226-0600-pied-piper-ts-table-report.md) và báo cáo [CSV](plans/reports/benchmark-261225-2100-pied-piper-csv-codec-report.md).
+"Tốt nhất" là `-x`, hoặc codec riêng với MP3, JPEG và zip; ba loại này được nhận ra tự động. Số từng file ở báo cáo [file văn phòng](plans/reports/benchmark-261226-1100-pied-piper-office-report.md), báo cáo [ảnh chụp màn hình trong file văn phòng](plans/reports/benchmark-261226-1400-pied-piper-jumps-report.md), báo cáo [JPEG và zip](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md) và báo cáo [các nhóm còn lại](plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md), báo cáo [cảm biến thật](plans/reports/benchmark-261225-2000-pied-piper-real-sensor-data-report.md), báo cáo [`ts` mới](plans/reports/benchmark-261226-0400-pied-piper-ts-grid-report.md), báo cáo [bảng nhiều cột](plans/reports/benchmark-261226-0600-pied-piper-ts-table-report.md) và báo cáo [CSV](plans/reports/benchmark-261225-2100-pied-piper-csv-codec-report.md).
 
 ## Giới hạn
 
@@ -46,7 +46,7 @@ Dung lượng tiết kiệm được, càng cao càng tốt:
 - **Với dữ liệu cảm biến thật, `pp` nhỏ hơn Pcodec nhưng chậm hơn.** Nhỏ hơn 17,5% trên 12 bảng, nhưng chỉ 4,1% trên 9 bảng giữ riêng để kiểm; giải chậm hơn khoảng 10 lần, và còn thua ở 2 trên 21 bảng đó. Bảng nhiều cột cứ để chung một file `.f64`: `pp` tự tách cột, và kết quả nhỏ bằng nén từng cột.
 - **Nếu dữ liệu đang là CSV và cần nhỏ nhất, cứ để nguyên CSV rồi dùng `-x`.** Trên 5 file đo được cả hai dạng, tổng nhỏ hơn 12% so với cách tốt nhất nén các con số, dù ở 2 file thì lớn hơn 1–2%. CSV không có `-x` thì `pp` vẫn thua `xz` và `zstd -19`.
 - **Không thắng ở mọi file.** dx-audio V2 hơn 2,5% ở một bài nhạc, `zpaq` hơn ở một file lớn, x264 hơn sát nút ở một clip. paq8px và cmix chưa được so và nhiều khả năng còn nhỏ hơn.
-- **File Office: nhỏ lợi nhiều, lớn lợi ít.** File dưới 50 KB giảm 71,7%, file trên 200 KB giảm 56,9%. Thua `zpaq` ở 1 trong 84 file, một pptx nhiều ảnh chụp màn hình. Bản `pp` cũ không giải được archive Office tạo từ 26/12/2026.
+- **File Office: nhỏ lợi nhiều, lớn lợi ít.** File dưới 50 KB giảm 71,7%, file trên 200 KB giảm 56,9%. Bản `pp` cũ không giải được archive Office tạo từ 26/12/2026.
 - **MP4 không nhỏ đi.** pp chưa có codec cho H.264. JPEG và zip lớn hơn 8 MB mặc định đi đường nhanh, vì chế độ này mất hơn nửa phút cho mỗi MB zip; muốn nhỏ thì thêm `-k jpg` hoặc `-k zip`.
 - **Video thường thua ở vài loại cảnh.** Không có `-x` thì x264 lossless vẫn nhỏ hơn ở cảnh tĩnh và ảnh chụp chi tiết.
 - **Trùng lặp tầm xa bị bỏ lỡ** vì mỗi block được nén độc lập. Đây là đánh đổi có chủ ý.
@@ -120,8 +120,7 @@ Chi tiết: [chế độ thường](docs/pied-piper-compressor.md), [chế độ
 1. **Tốc độ** của chế độ tỷ lệ cao.
 2. **Kiểm chứng trên ARM và macOS.**
 3. **PNG**: mô hình riêng cho điểm ảnh.
-4. **File Office chứa nhiều ảnh chụp màn hình**: giới hạn an toàn chặn việc mở hết ảnh.
-5. **Dữ liệu thật** cho mọi loại, từ nhiều nguồn hơn.
+4. **Dữ liệu thật** cho mọi loại, từ nhiều nguồn hơn.
 
 Mốc cần vượt cho từng mục ở [ROADMAP.md](ROADMAP.md).
 

@@ -12,9 +12,9 @@ Mỗi mục ghi điều đã đo được và mốc cần vượt, để biết 
 
 **Đã biết:** từ 26/12/2026, 84 file văn phòng thật giữ riêng để kiểm giảm 58,49%, so với 48,10% của preflate + Lepton + `zpaq -m5` ([báo cáo](plans/reports/benchmark-261226-1100-pied-piper-office-report.md)). Phần đoán sai của 7-Zip còn 1–2% cỡ luồng. Cả hai mốc cũ đều đạt; archive docx 7,5 MB từng thất bại thì chưa đo được vì không có file. Mọi file đo đều từ một nguồn (Apache POI).
 
-**Còn thua:** ececapstonespring2012.pptx, 100.266 so với 62.108 byte. Ảnh chụp màn hình bung hơn 80 lần, vượt giới hạn 24 lần cỡ file cộng 4 MB nên phần còn lại không được mở.
+**Đã sửa:** file duy nhất từng thua, một pptx nhiều ảnh chụp màn hình, nay còn 37.000 byte so với 62.108 của đối thủ ([báo cáo](plans/reports/benchmark-261226-1400-pied-piper-jumps-report.md)). Cả 84 file giảm 59,06%, và `pp` nhỏ hơn đối thủ ở mọi file.
 
-**Mốc:** mở hết ảnh loại đó mà file độc vẫn không bắt được bộ giải chạy lâu hơn hiện nay; đo thêm trên file từ một nguồn khác POI.
+**Mốc:** đo trên file từ một nguồn khác POI, và nhanh gấp đôi mà không lớn thêm quá 0,5%.
 
 ## 3. Tốc độ của `-x` và `mp3`
 

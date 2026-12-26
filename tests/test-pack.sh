@@ -64,7 +64,34 @@ for e in 7z5 7z9 libdeflate zopfli; do
 done
 ok "zip files by 7-Zip, libdeflate and Zopfli, foreseen"
 $PP d -q "$TD/office/old.pp" "$TD/old.zip" && cmp -s "$TD/old.zip" "$TD/office/7z9.zip" || fail "archive of the older text model"
-ok "archives from before the office dictionaries"
+$PP d -q "$TD/office/old2.pp" "$TD/old.zip" && cmp -s "$TD/old.zip" "$TD/office/zopfli.zip" || fail "archive without jumps"
+ok "archives from before the office dictionaries, and from before the jumps"
+
+# --- screenshots are mostly nothing, and unfold to hundreds of times their size ---
+python3 - "$TD" <<'EOF'
+import random, struct, sys, zipfile, zlib
+r = random.Random(4)
+def png(w, h, marks):
+    rows = [bytearray(1 + 3 * w) for _ in range(h)]
+    for _ in range(marks):
+        x, y, c = r.randrange(w - 40), r.randrange(h - 12), r.randbytes(3)
+        for k in range(12):
+            rows[y + k][1 + 3 * x:1 + 3 * x + 120] = c * 40
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b""))
+with zipfile.ZipFile(sys.argv[1] + "/shots.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    for i in range(2):
+        z.writestr(zipfile.ZipInfo("shot%d.png" % i), png(1600, 900 + i, 60))
+EOF
+sh "$TD/rt.sh" "$PP" "$TD/shots.zip" "$TD" "-k zip" || fail "screenshots"
+[ $(($(size -k zip "$TD/shots.zip") * 4)) -lt "$(wc -c < "$TD/shots.zip")" ] || fail "screenshots were not opened"
+ok "screenshots, unfolded all the way"
+
+${CC:-cc} -O2 -std=c99 -Wall -Wextra ${SEGS_FLAGS} -o "$TD/segs" tests/segs.c src/codec_cm.c src/cm.c -lm
+MALLOC_PERTURB_=77 "$TD/segs" || fail "parts of text with long repeats"
+ok "parts of text with long repeats"
 
 # --- a damaged archive never comes back as a wrong file ---
 python3 - "$PP" "$TD" <<'EOF' || fail "damage accepted"

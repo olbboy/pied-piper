@@ -36,11 +36,11 @@ enum {
 #define MIN_JPEG   128         /* smaller finds are not worth describing */
 #define MIN_STREAM 40
 
-/* How much a block of n bytes may unfold into. Both sides hold to it. */
-static size_t text_limit(size_t n) {
-    size_t m = (size_t)256 << 20;
-    return n > m / 24 ? m : n * 24 + ((size_t)4 << 20);
-}
+/* How much of what a block of n bytes unfolds into may take time, and with
+ * repeats followed in one go, how much there may be in all. Both sides hold to it. */
+#define MOST ((size_t)256 << 20)
+static size_t text_limit(size_t n) { return n > MOST / 24 ? MOST : n * 24 + ((size_t)4 << 20); }
+static size_t wide_limit(size_t n) { return n > MOST / 160 ? MOST : n * 128 + ((size_t)16 << 20); }
 
 typedef struct { int stride, unit; } shape_t;
 static const shape_t plain = {4, 1};
@@ -66,6 +66,7 @@ typedef struct {
 
 /* The office formats, told by a name in their directory. */
 #define FAMILIES 3
+#define WIDE (1 << FAMILIES)   /* in the same byte: unfolded to the wider limit */
 static const struct { const char *sign, *p; size_t n; } family[FAMILIES] = {
     {"word/document", dict_docx, sizeof dict_docx - 1}, {"xl/workbook", dict_xlsx, sizeof dict_xlsx - 1},
     {"ppt/presentation", dict_pptx, sizeof dict_pptx - 1},
@@ -299,7 +300,7 @@ static size_t try_deflate(pk_t *k, const uint8_t *p, size_t from, size_t at, siz
         jpg_put_num(&k->plan, used); jpg_put_num(&k->plan, d.n); jpg_put_num(&k->plan, (uint64_t)wbits);
         if (inner.stride > 4 && d.n % (size_t)inner.stride) inner = plain;
         take_apart(k, d.plain, d.n, depth + 1, inner);
-        if (!k->dm) k->dm = dflc_new();
+        if (!k->dm && (k->dm = dflc_new())) dflc_limit(k->dm, text_limit(k->total));
         if (!k->dm || dflc_encode(k->dm, &k->ac, &d, wbits)) k->bad = 1;
     } else k->wasted += work;
     free(lead);
@@ -456,10 +457,11 @@ static size_t quiet(pk_t *k) {
     return n;
 }
 
-size_t pack_encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap, int anyway) {
+static size_t encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap, int anyway, int wide) {
     pk_t k;
     memset(&k, 0, sizeof k);
-    k.budget = text_limit(n); k.total = n;
+    const size_t limit = wide ? wide_limit(n) : text_limit(n);
+    k.budget = limit; k.total = n;
     uint8_t *a = malloc(n + 65536), *dict = NULL;
     size_t r = 0;
     if (!a) return 0;
@@ -468,8 +470,10 @@ size_t pack_encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap, int an
     if (!(k.pieces || anyway) || k.bad || k.plan.bad || k.text.bad || k.noise.bad) goto done;
     int which = 0;
     for (int i = 0; i < FAMILIES; i++) which |= holds(k.text.p, k.text.n, family[i].sign) << i;
-    const int newer = which != 0;     /* nothing else gains from it */
-    if (!newer) one_kind(&k);
+    /* what gains nothing from the newer ways is written as ever */
+    wide = wide && (which || limit - k.budget > text_limit(n));
+    const int newer = which || wide, how = (which ? CMC_XML : 0) | (wide ? CMC_JUMP : 0);
+    if (!which) one_kind(&k);
     size_t na = cm_enc_flush(&k.ac), nd = dictionary(which, &dict);
     if (k.ac.overflow || !nd) goto done;
 
@@ -483,12 +487,12 @@ size_t pack_encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap, int an
     size_t ns = quiet(&k);
     uint8_t *c = malloc(n + 65536);
     if (c && !plan.bad) {
-        const uint8_t mark[2] = {0, (uint8_t)which};
+        const uint8_t mark[2] = {0, (uint8_t)(which | (wide ? WIDE : 0))};
         if (newer) jpg_put(&all, mark, 2);
         cmc_seg_t one = {plan.n, 4, 1};
-        size_t nc = cmc_encode_segs(0, NULL, 0, plan.p, plan.n, &one, 1, c, n + 65536);
+        size_t nc = cmc_encode_segs(0, 0, NULL, 0, plan.p, plan.n, &one, 1, c, n + 65536);
         jpg_put_num(&all, plan.n); jpg_put_num(&all, nc); jpg_put(&all, c, nc);
-        size_t nt = k.text.n ? cmc_encode_segs(newer, dict, nd, k.text.p, k.text.n, k.seg, ns, c, n + 65536) : 0;
+        size_t nt = k.text.n ? cmc_encode_segs(how, n + text_limit(n), dict, nd, k.text.p, k.text.n, k.seg, ns, c, n + 65536) : 0;
         jpg_put_num(&all, k.text.n); jpg_put_num(&all, nt); jpg_put(&all, c, nt);
         jpg_put_num(&all, k.noise.n); jpg_put(&all, k.noise.p, k.noise.n);
         jpg_put(&all, a, na);
@@ -498,6 +502,11 @@ size_t pack_encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap, int an
 done:
     free_pk(&k); free(a); free(dict);
     return r;
+}
+
+size_t pack_encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap, int anyway) {
+    size_t r = encode(in, n, out, cap, anyway, 1);
+    return r ? r : encode(in, n, out, cap, anyway, 0);
 }
 
 /* ---------------- putting back ---------------- */
@@ -556,7 +565,7 @@ static int put_together(pk_t *k, uint8_t *out, size_t n, int depth) {
             if (num(k, &used, n - at) || num(k, &inner, k->budget) || num(k, &wbits, 15) || wbits < 9 ||
                 used < MIN_STREAM) return -1;
             if (!(t = build(k, inner, depth + 1))) return -1;
-            if (!k->dm) k->dm = dflc_new();
+            if (!k->dm && (k->dm = dflc_new())) dflc_limit(k->dm, text_limit(k->total));
             if (k->dm) rc = dflc_decode(k->dm, &k->ac, t, inner, (int)wbits, out + at, used);
             if (!rc && kind == P_ZIP) {
                 size_t h = zip_header(out, at);
@@ -614,7 +623,7 @@ static uint8_t *build(pk_t *k, size_t n, int depth) {
 int pack_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n) {
     pk_t k;
     memset(&k, 0, sizeof k);
-    k.budget = text_limit(n); k.total = n;
+    k.total = n;
     const uint8_t *end = in + inlen;
     uint8_t *plan = NULL, *text = NULL, *both = NULL, *dict = NULL;
     cmc_seg_t *order = NULL;
@@ -622,17 +631,19 @@ int pack_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n) {
     int rc = -1, which = 0, newer = inlen > 2 && !in[0];
     if (newer) {
         which = in[1]; in += 2;
-        if (which >> FAMILIES) return -1;
+        if (which >= WIDE * 2) return -1;
     }
+    const int how = (which & (WIDE - 1) ? CMC_XML : 0) | (which & WIDE ? CMC_JUMP : 0);
+    const size_t limit = k.budget = which & WIDE ? wide_limit(n) : text_limit(n);
     if (jpg_get_num(&in, end, &np) || jpg_get_num(&in, end, &nc) || nc > (uint64_t)(end - in) ||
         !np || np > n * 4 + (1 << 20)) return -1;
     plan = malloc((size_t)np);
     if (!plan) return -1;
     cmc_seg_t one = {(size_t)np, 4, 1};
-    if (cmc_decode_segs(0, NULL, 0, in, (size_t)nc, &one, 1, plan, (size_t)np)) goto done;
+    if (cmc_decode_segs(0, 0, NULL, 0, in, (size_t)nc, &one, 1, plan, (size_t)np)) goto done;
     in += nc;
     if (jpg_get_num(&in, end, &nt) || jpg_get_num(&in, end, &ntc) || ntc > (uint64_t)(end - in) ||
-        nt > n + text_limit(n)) goto done;
+        nt > n + limit) goto done;
     k.pp = plan; k.pend = plan + np;
     if (num(&k, &k.nseg, (size_t)np)) goto done;
     k.seg = malloc((k.nseg + 1) * sizeof *k.seg);
@@ -641,14 +652,14 @@ int pack_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n) {
     if (!k.seg || !text || !nd) goto done;
     for (size_t i = 0; i < k.nseg; i++) {
         size_t s, u;
-        if (num(&k, &k.seg[i].len, n + text_limit(n)) || num(&k, &s, CMC_MAX_STRIDE) || num(&k, &u, 64)) goto done;
+        if (num(&k, &k.seg[i].len, n + limit) || num(&k, &s, CMC_MAX_STRIDE) || num(&k, &u, 64)) goto done;
         k.seg[i].stride = (int)s; k.seg[i].unit = (int)u;
     }
     order = malloc((k.nseg + 1) * sizeof *order);
     if (!order) goto done;
     memcpy(order, k.seg, k.nseg * sizeof *order);
     size_t no = k.nseg, ns = quiet(&k);
-    if (nt && cmc_decode_segs(newer, dict, nd, in, (size_t)ntc, k.seg, ns, text, (size_t)nt)) goto done;
+    if (nt && cmc_decode_segs(how, n + text_limit(n), dict, nd, in, (size_t)ntc, k.seg, ns, text, (size_t)nt)) goto done;
     in += ntc;
     if (jpg_get_num(&in, end, &nz) || nz > (uint64_t)(end - in)) goto done;
     if (nz) {                                        /* shuffle the two together again */
