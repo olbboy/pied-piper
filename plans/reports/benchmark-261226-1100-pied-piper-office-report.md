@@ -97,6 +97,7 @@ Công cụ tải nguồn POI, kiểm SHA-256 từng file, nén, giải và so s�
 
 - Đủ bộ test: roundtrip 28, max 65, pack 12, csv 5, ts 8, đều đạt. `test-fuzz` không có crash.
 - Bộ test pack chạy lại dưới ASan và UBSan: đạt.
-- libFuzzer cho `zip` và archive, 5 phút mỗi loại với bản cuối: không lỗi.
+- libFuzzer cho `zip` và archive, 10 phút mỗi loại với bản cuối: không lỗi.
+- 254 archive của 127 file trong corpus cũ khớp hash (`make bench-max-check`); riêng bốn file chứa docx hoặc pptx có hash mới.
 - 150 archive tạo bằng bản trước đều giải đúng bằng bản mới.
 - gcc và clang cho archive giống hệt nhau trên bốn file thử.
