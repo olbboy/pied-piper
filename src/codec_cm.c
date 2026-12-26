@@ -5,12 +5,14 @@
  */
 #include "codec_cm.h"
 #include "cm_lines.h"
+#include "cm_xml.h"
 #include <stdlib.h>
 
 #define NCTX   20                  /* hashed contexts */
 #define NIN    (3 * NCTX + 3)      /* three views of each, two for repeats, a bias */
 #define NSETS  6
 #define MM_MIN 6                   /* bytes that must agree before a repeat counts */
+#define MAX_MISSES 8               /* that a repeat may have, in text, and go on */
 #define MAX_STRIDE 4096             /* that cmc_stride looks for */
 
 typedef struct {
@@ -27,6 +29,9 @@ typedef struct {
 
     uint32_t *mtab;
     int       mbits;
+
+    int   text;                    /* read stretches without a row length as XML */
+    xml_t xml;
 } model_t;
 
 static void model_free(model_t *m) {
@@ -92,8 +97,11 @@ CM_HOT
 static int code_block(model_t *m, uint8_t *buf, size_t from, size_t n, int stride, int unit) {
     cm_slot_t *line[NCTX], *head[NCTX];
     uint32_t ctx[NCTX], word = 0, word1 = 0, num = 0;
-    uint32_t mptr = 0, mlen = 0;
-    const int dec = m->ac.dec;
+    uint32_t mptr = 0, mlen = 0, word2 = 0;
+    int misses = 0;
+    const int dec = m->ac.dec, text = m->text && stride == 4 && unit == 1, data = m->text && stride == 4 && unit == CMC_DATA;
+    if (data) unit = 1;
+    xml_t *xml = &m->xml;
 
     for (size_t i = from; i < n; i++) {
 #define B(k) (i >= (size_t)(k) ? (uint32_t)buf[i - (size_t)(k)] : 0u)
@@ -101,7 +109,8 @@ static int code_block(model_t *m, uint8_t *buf, size_t from, size_t n, int strid
         uint32_t c8 = B(5) | B(6) << 8 | B(7) << 16 | B(8) << 24;
         int c1 = (int)(c4 & 255);
         if (is_word(c1)) word = (word + (uint32_t)(c1 >= 'A' && c1 <= 'Z' ? c1 + 32 : c1) + 1) * 0x2F0B4C47u;
-        else if (word) { word1 = word; word = 0; }
+        else if (word) { word2 = word1; word1 = word; word = 0; }
+        if (m->text && i) xml_step(xml, c1, (int)(c4 >> 8 & 255), (uint32_t)i);
         num = c1 >= '0' && c1 <= '9' ? num + 1 : 0;
         uint32_t up = B(stride), upup = B(2 * stride), upl = B(stride + unit), upr = B(stride - unit);
         uint32_t col = (uint32_t)((i - from) % (size_t)stride);
@@ -114,23 +123,38 @@ static int code_block(model_t *m, uint8_t *buf, size_t from, size_t n, int strid
             up | left << 8, up | upup << 8 | (uint32_t)(num > 3 ? 3 : num) << 16, col | 1u << 31,
             (grad & 255) | up << 8, up | upl << 8 | upr << 16, col << 8 | left | 1u << 30,
         };
+        if (text) {
+            /* contexts that look for rows give way to those that know XML */
+            uint32_t was = xml->above ? buf[xml->above] | (uint32_t)buf[xml->above + 1 < i ? xml->above + 1 : i - 1] << 8 | 1u << 16 : 0;
+            c[14] = cm_hash(xml->key, xml->seen);
+            c[15] = cm_hash(was, (uint32_t)(c1 | xml->kind << 8));
+            c[16] = cm_hash(xml->key, was & 0xFFFF) + (uint32_t)c1;
+            c[17] = cm_hash(xml->key + xml->last, xml->seen);
+            c[18] = cm_hash(cm_hash(word, word1), word2);
+            c[19] = cm_hash(xml->key, (uint32_t)(xml->pos < 40 ? xml->pos : 40)) + 1;
+            col = (uint32_t)(xml->kind * 16 + (xml->pos < 15 ? xml->pos : 15));
+            up = was & 255;
+        } else if (data) col += 128;
         for (int k = 0; k < NCTX; k++) ctx[k] = cm_hash(c[k], (uint32_t)k * 0x3D4D51CBu + 1);
 
-        /* the last place these MM_MIN bytes were seen, if they really agree */
-        if (mlen && mptr < i) { /* still running */ }
-        else mlen = 0;
+        /* the last place these MM_MIN bytes were seen, if they really agree; one
+         * that was wrong of late is followed until there is a better */
+        const int late = misses && mptr < i;
+        if (!late && !(mlen && mptr < i)) mlen = 0;
         if (i >= MM_MIN) {
             uint32_t h = cm_hash(c4, c8 & 0xFFFF) >> (32 - m->mbits);
-            if (!mlen) {
-                mptr = m->mtab[h];
-                if (mptr)
-                    while (mlen < 400 && mlen < mptr && buf[mptr - 1 - mlen] == buf[i - 1 - mlen]) mlen++;
-                if (mlen < MM_MIN) mlen = 0;
+            if (late ? mlen < 8 : !mlen) {
+                uint32_t q = m->mtab[h], l = 0;
+                if (q)
+                    while (l < 400 && l < q && buf[q - 1 - l] == buf[i - 1 - l]) l++;
+                if (l >= MM_MIN && (!late || l > mlen)) { mptr = q; mlen = l; misses = 0; }
             }
             m->mtab[h] = (uint32_t)i;
         }
-        int want = mlen ? buf[mptr] : 0;
-        int run = mlen == 0 ? 0 : mlen < 16 ? (int)mlen : mlen < 32 ? 16 + (int)(mlen - 16) / 4
+        const int have = mlen || (misses && mptr < i);
+        int want = have ? buf[mptr] : 0;
+        int run = misses && mlen < 16 ? 44 + (int)(mlen < 8 ? mlen : 7 + (mlen - 7) / 8) + 10 * (misses > 1)
+                : mlen == 0 ? 0 : mlen < 16 ? (int)mlen : mlen < 32 ? 16 + (int)(mlen - 16) / 4
                 : mlen < 400 ? 20 + (int)(mlen - 32) / 16 : 43;
 
         int c0 = 1, byte = dec ? 0 : buf[i];
@@ -163,7 +187,7 @@ static int code_block(model_t *m, uint8_t *buf, size_t from, size_t n, int strid
                 sure += (s & 255) != 0 && k >= 2 && k <= 7;
             }
             /* a repeat predicts the next bit until it is caught out */
-            int live = mlen && ((want | 256) >> (b + 1)) == c0;
+            int live = have && ((want | 256) >> (b + 1)) == c0;
             int eb = (want >> b) & 1, ms = 0;
             cm_slot_t *rs = &m->rep[0][run], *rn = &m->rep[1][live ? c1 >> 2 : 0];
             if (live) {
@@ -214,9 +238,9 @@ static int code_block(model_t *m, uint8_t *buf, size_t from, size_t n, int strid
         buf[i] = (uint8_t)c0;
         for (int k = 0; k < NCTX; k++) cm_line_seen(head[k], (uint32_t)(c0 & 255));
         if (m->ac.overflow) return -1;
-        if (mlen) {
-            if (want == (c0 & 255)) { mptr++; if (mlen < 65535) mlen++; }
-            else mlen = 0;
+        if (have) {
+            if (want == (c0 & 255)) { mptr++; if (mlen < 65535) mlen++; if (mlen > 15) misses = 0; }
+            else { misses = text && misses < MAX_MISSES ? misses + 1 : 0; mptr++; mlen = 0; }
         }
 #undef B
     }
@@ -279,12 +303,13 @@ static int code_segs(model_t *m, uint8_t *buf, size_t at, size_t end, const cmc_
     return at == end ? 0 : -1;
 }
 
-size_t cmc_encode_segs(const uint8_t *dict, size_t nd, const uint8_t *in, size_t n,
+size_t cmc_encode_segs(int text, const uint8_t *dict, size_t nd, const uint8_t *in, size_t n,
                        const cmc_seg_t *seg, size_t nseg, uint8_t *out, size_t cap) {
     model_t *m = model_new(n + nd);
     uint8_t *buf = malloc(n + nd + 1);
     size_t r = 0;
     if (m && buf) {
+        m->text = text;
         if (nd) memcpy(buf, dict, nd);
         if (n) memcpy(buf + nd, in, n);
         if (!learn(m, buf, nd)) {
@@ -296,12 +321,13 @@ size_t cmc_encode_segs(const uint8_t *dict, size_t nd, const uint8_t *in, size_t
     return r;
 }
 
-int cmc_decode_segs(const uint8_t *dict, size_t nd, const uint8_t *in, size_t inlen,
+int cmc_decode_segs(int text, const uint8_t *dict, size_t nd, const uint8_t *in, size_t inlen,
                     const cmc_seg_t *seg, size_t nseg, uint8_t *out, size_t n) {
     model_t *m = model_new(n + nd);
     uint8_t *buf = malloc(n + nd + 1);
     int rc = -1;
     if (m && buf) {
+        m->text = text;
         if (nd) memcpy(buf, dict, nd);
         if (!learn(m, buf, nd)) {
             cm_dec_init(&m->ac, in, inlen);

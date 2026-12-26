@@ -79,7 +79,15 @@ File hỏng, bị cắt, nối nhau hay lẫn rác vẫn khôi phục đúng t�
 
 `codec_pack.c` tìm JPEG và luồng deflate ở bất cứ đâu trong block, tháo tới 6 lớp lồng nhau. Kết quả gồm ba phần: một **bản kế hoạch** ghi cách ghép lại, một **văn bản** gồm mọi byte thường và mọi nội dung đã bung, và luồng số học chứa hệ số JPEG cùng sai lệch deflate. Dữ liệu trông như ngẫu nhiên (video, mã hoá) được để riêng, không phí thời gian mô hình hoá.
 
-`codec_dfl.c` chạy lại cách tìm của zlib trên nội dung đã có và chỉ ghi chỗ luồng thật khác đi. File do zlib tạo tốn vài byte; 7-Zip hay Zopfli tốn khoảng 6% cỡ luồng.
+`codec_dfl.c` chạy lại cách tìm của zlib trên nội dung đã có và chỉ ghi chỗ luồng thật khác đi. File do zlib tạo tốn vài byte.
+
+7-Zip, Zopfli và libdeflate mức cao không tìm kiểu đó. Chúng tính xem đi đường nào qua block thì tốn ít bit nhất theo bảng mã. `dfl_path.c` làm lại đúng phép tính ấy: bảng mã của block được ghi trước, rồi cả hai bên cùng tìm đường ngắn nhất trên nội dung. Khi nhiều đường ngang nhau, mỗi bộ nén có một thói quen riêng; codec biết bảy luật và ghi lại luật nào hợp nhất. Cách nào cho ít byte hơn thì dùng cách đó.
+
+### File Office
+
+docx, xlsx và pptx nào cũng chép lại cùng một bộ theme, kiểu chữ và tên thẻ. `office_dict.h` chứa sẵn phần chung đó (18–30 KB cho mỗi loại). Mô hình đọc nó trước khi bắt đầu, nên file nhỏ không phải kể lại từ đầu. Mất thêm 0,1–0,5 giây cho mỗi chiều.
+
+Với các file này, mô hình byte còn biết mình đang ở đâu trong XML (`cm_xml.h`): thẻ nào đang mở, thuộc tính nào, và lần trước cùng chỗ đó đã ghi gì. JPEG, PNG và zip thường không dùng phần này, archive của chúng không đổi.
 
 Adler-32, CRC-32, kích thước và mục lục của zip, CRC của khung PNG đều tính lại từ nội dung nên không lưu.
 

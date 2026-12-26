@@ -23,7 +23,10 @@ int dfl_dist_code(int dist) {
     return c;
 }
 
-static void fixed_lengths(uint8_t *lit, uint8_t *dist) {
+int dfl_len_extra(int code) { return lext[code]; }
+int dfl_dist_extra(int code) { return dext[code]; }
+
+void dfl_fixed(uint8_t lit[288], uint8_t dist[32]) {
     for (int i = 0; i < 288; i++) lit[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8;
     memset(dist, 5, 32);
 }
@@ -157,7 +160,7 @@ static int read_block(dfl_t *d, rd_t *r, size_t limit) {
     dec_t lit, dist;
     if (b->type == 1) {
         uint8_t l[288], q[32];
-        fixed_lengths(l, q);
+        dfl_fixed(l, q);
         if (dec_build(&lit, l, 288) || dec_build(&dist, q, 32)) return -1;
     } else if (read_tables(r, b) || dec_build(&lit, b->len, b->nlit) || dec_build(&dist, b->len + b->nlit, b->ndist)) return -1;
     for (;;) {
@@ -231,7 +234,7 @@ void dfl_write(dfl_wr_t *w, const dfl_block_t *b, const uint32_t *tok, const uin
     }
     uint8_t ll[288] = {0}, dl[32] = {0};
     uint16_t lc[288], dc[32];
-    if (b->type == 1) fixed_lengths(ll, dl);
+    if (b->type == 1) dfl_fixed(ll, dl);
     else {
         memcpy(ll, b->len, (size_t)b->nlit);
         memcpy(dl, b->len + b->nlit, (size_t)b->ndist);
