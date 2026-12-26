@@ -18,16 +18,16 @@ python3 tests/gen_packed.py "$TD/small" small
 # --- every file comes back, whatever its state ---
 cat > "$TD/rt.sh" <<'EOF'
 f=$2; b=$3/rt-$(basename "$f"); opt=$4
-$1 c -q -t 1 --no-verify $opt "$f" "$b.pp" && $1 d -q -t 1 "$b.pp" "$b.out" && cmp -s "$f" "$b.out" || { echo "$f"; exit 1; }
+$1 c -q -t 1 --no-verify $opt "$f" "$b.pp" && $5 $1 d -q -t 1 "$b.pp" "$b.out" && cmp -s "$f" "$b.out" || { echo "$f"; exit 1; }
 [ "$(wc -c < "$b.pp")" -le $(($(wc -c < "$f") + 64)) ] || { echo "$f grew"; exit 1; }
 rm -f "$b.pp" "$b.out"
 EOF
-all() { # all <dir> <options>
-    find "$1" -type f | sort | xargs -P "$JOBS" -I{} sh "$TD/rt.sh" "$PP" {} "$TD" "$2" || fail "round trip ($2)"
+all() { # all <dir> <options> <before the command that restores>
+    find "$1" -type f | sort | xargs -P "$JOBS" -I{} sh "$TD/rt.sh" "$PP" {} "$TD" "$2" "$3" || fail "round trip ($2)"
 }
 all "$TD/in" ""
 ok "$(ls "$TD/in" | wc -l | tr -d ' ') files, codec chosen automatically"
-all "$TD/small" "-k zip"
+all "$TD/small" "-k zip" "env PP_PLAIN=1"          # what AVX2 wrote, read without it
 all "$TD/small" "-k jpg"
 all "$TD/small" "-x -k lz"
 ok "small files with -k zip, -k jpg and -x"

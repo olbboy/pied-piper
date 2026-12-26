@@ -84,6 +84,19 @@ for f in turned turned.1; do
 done
 ok "-x is no larger than doing without, in blocks longer than others have"
 
+# the columns of a table are read side by side, each a few thousand rows behind
+# those it needs; and a processor without AVX2 comes to the same numbers
+for f in related table-7 table-300 rows-with-holes turned echo; do
+    $PP c -q -t 4 -x -k ts "$TD/in/$f.f64" "$TD/$f.y"
+    for t in 1 2 3 8; do
+        timeout 120 $PP d -q -t $t "$TD/$f.y" "$TD/o" && cmp -s "$TD/in/$f.f64" "$TD/o" || fail "$f with -x, read by $t threads"
+    done
+    PP_PLAIN=1 $PP d -q "$TD/$f.y" "$TD/o" && cmp -s "$TD/in/$f.f64" "$TD/o" || fail "$f with -x, read without AVX2"
+    PP_PLAIN=1 $PP c -q -t 1 -x -k ts "$TD/in/$f.f64" "$TD/o" && cmp -s "$TD/$f.y" "$TD/o" || fail "$f with -x, another archive without AVX2"
+done
+${CC:-cc} -O2 -std=c99 -Wall -Wextra ${MIX_FLAGS} -o "$TD/ols" tests/ols.c src/cm.c && n=$("$TD/ols") || fail "fits with and without AVX2"
+ok "-x tables come back on any number of threads, and the same without AVX2 ($n fits compared)"
+
 # archives written before ts_grid.c
 base64 -d < tests/ts-v1.b64 > "$TD/v1.tar" && (cd "$TD" && gzip -dc v1.tar | tar xf -)
 for f in decimals holes noise; do
@@ -137,7 +150,7 @@ def attempt(job):
     n, name, d, orig = job
     src, dst = "%s/y%d.pp" % (td, n), "%s/y%d.out" % (td, n)
     open(src, "wb").write(d)
-    rc = subprocess.run([pp, "d", "-q", "-t", "1", src, dst], capture_output=True).returncode
+    rc = subprocess.run([pp, "d", "-q", "-t", "14"[n % 2], src, dst], capture_output=True, timeout=120).returncode
     if rc not in (0, 1):
         return "%s: exit %d" % (name, rc)
     if rc == 0 and open(dst, "rb").read() != orig:

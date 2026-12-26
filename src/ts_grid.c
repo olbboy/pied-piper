@@ -330,10 +330,19 @@ FORCE void own_next(own_t *o, int64_t v) {
     o->last = v; o->begun = 1;
 }
 
+/* A decoder beside others: row i is next. Says so, sees to it that what the rows
+ * from there on need of other columns is there, and how far that goes. */
+static size_t go_on(tsj_from_t *from, tsj_rule_t *r, tsm_t *mix, size_t i, size_t n) {
+    if (!from || !from->wait) return n;
+    if (i && from->tell) from->tell(from, i);
+    if (n - i > TSJ_PACE) n = i + TSJ_PACE;
+    return (r && tsj_more(r, n)) || (mix && tsm_more(mix, n)) ? 0 : n;
+}
+
 /* Both directions. s, hole, nn, cc and uu are read when encoding. r is NULL, and
  * the compiler sees that, or a rule that involves other columns. So with mix,
  * which codes n if there is one. */
-FORCE int code_all(coder_t *const kp, const int enc, const grid_t *g, const list_t *l, const tsj_rule_t *r, tsm_t *mix, double *out,
+FORCE int code_all(coder_t *const kp, const int enc, const grid_t *g, const list_t *l, tsj_rule_t *r, tsm_t *mix, tsj_from_t *from, double *out,
                    const double *s, const uint8_t *hole, const int64_t *nn, const int64_t *cc,
                    const int64_t *uu, size_t n) {
     model_t *m = model_new();
@@ -348,7 +357,8 @@ FORCE int code_all(coder_t *const kp, const int enc, const grid_t *g, const list
     int hist = 0;
     own_t own;
     if (r) memset(&own, 0, sizeof own);
-    for (size_t i = 0; i < n; i++) {
+    for (size_t i = 0, stop = enc ? n : 0; i < n; i++) {
+        if (!enc && i == stop && !(stop = go_on(from, r, mix, i, n))) { k->bad = 1; break; }
         if (g->uses & H_HOLES) {
             int none = code_bit(k, enc, &m->hole[hist], enc && hole[i]);
             hist = (hist << 1 | none) & 7;
@@ -926,7 +936,7 @@ static size_t put_grid(uint8_t *head, const grid_t *g, int listed) {
 }
 
 /* The payload: with a rule, `join` is what tsj_load read it from. */
-static size_t column_write(const column_t *c, const double *s, const list_t *l, const tsj_rule_t *r,
+static size_t column_write(const column_t *c, const double *s, const list_t *l, tsj_rule_t *r,
                            const tsj_head_t *join, uint8_t *out, size_t cap) {
     const grid_t *g = &c->g;
     const size_t n = c->n;
@@ -944,8 +954,8 @@ static size_t column_write(const column_t *c, const double *s, const list_t *l, 
     if (!tail) return 0;
     k.low = malloc(n * 25 + 16); k.lcap = n * 25 + 16;
     k.buf = tail; k.cap = cap; k.range = ~(uint64_t)0;
-    if (k.low && !(r ? code_all(&k, 1, g, l, r, NULL, NULL, s, c->hole, c->nn, c->cc, c->uu, n)
-                     : code_all(&k, 1, g, l, NULL, NULL, NULL, s, c->hole, c->nn, c->cc, c->uu, n))) {
+    if (k.low && !(r ? code_all(&k, 1, g, l, r, NULL, NULL, NULL, s, c->hole, c->nn, c->cc, c->uu, n)
+                     : code_all(&k, 1, g, l, NULL, NULL, NULL, NULL, s, c->hole, c->nn, c->cc, c->uu, n))) {
         flush(&k);
         size_t t = k.pos;
         h += put_num(head + h, k.lpos);
@@ -1046,7 +1056,7 @@ static int lean_by(const column_t *c, const double *s, const list_t *l, const ts
         k.pos = k.lpos = 0; k.base = k.acc = 0; k.have = k.bad = 0; k.range = ~(uint64_t)0;
         for (size_t i = 0; i < n; i++) lean[i] = (int16_t)(r->lean[from + i] * a / 8);
         t.lean = lean; t.known = r->known ? r->known + from : NULL;
-        if (code_all(&k, 1, &c->g, l, &t, NULL, NULL, s + from, c->hole + from, c->nn + from, c->cc + from, c->uu + from, n)) break;
+        if (code_all(&k, 1, &c->g, l, &t, NULL, NULL, NULL, s + from, c->hole + from, c->nn + from, c->cc + from, c->uu + from, n)) break;
         size_t len = k.pos + k.lpos;
         if (!a) plain = len;
         if (!a || len + len / 512 + 4 < best) { best = len; by = a; }
@@ -1138,7 +1148,7 @@ size_t tsg_write_mixed(column_t *c, tsj_from_t *from, uint8_t *out, size_t cap) 
     for (int way = -1, ways = 0; way < ways; way++) {        /* -1: only looking */
         if (way >= 0 && tsm_begin(mix, way, to, cap)) break;
         k.pos = k.lpos = 0; k.base = k.acc = 0; k.have = k.bad = 0; k.range = ~(uint64_t)0;
-        int bad = code_all(&k, 1, &c->g, &none, r, mix, NULL, c->s, c->hole, c->nn, c->cc, c->uu, n);
+        int bad = code_all(&k, 1, &c->g, &none, r, mix, NULL, NULL, c->s, c->hole, c->nn, c->cc, c->uu, n);
         if (way < 0) {
             if (bad || !(ways = tsm_settle(mix, c->nn, c->hole, ruled))) break;
             continue;
@@ -1215,7 +1225,7 @@ int tsg_decode_mixed(const uint8_t *in, size_t inlen, double *out, size_t n, tsj
     if (get_num(in, inlen, &h, &nl) || get_num(in, inlen, &h, &nb) || nl > inlen - h || nb > inlen - h - nl) goto done;
     if (tsm_open(mix, in + h + nl + nb, inlen - h - nl - nb)) goto done;
     coder_t k = opened(in, h, nl, nb);
-    rc = code_all(&k, 0, &g, &none, &r, mix, out, NULL, NULL, NULL, NULL, NULL, n);
+    rc = code_all(&k, 0, &g, &none, &r, mix, from, out, NULL, NULL, NULL, NULL, NULL, n);
 done:
     tsj_free(&r);
     tsm_free(mix);
@@ -1244,8 +1254,8 @@ int tsg_decode_joined(const uint8_t *in, size_t inlen, double *out, size_t n, ts
     }
     if (get_num(in, inlen, &h, &nl) || nl > inlen - h) goto done;
     coder_t k = opened(in, h, nl, inlen - h - nl);
-    rc = from ? code_all(&k, 0, &g, &l, &r, NULL, out, NULL, NULL, NULL, NULL, NULL, n)
-              : code_all(&k, 0, &g, &l, NULL, NULL, out, NULL, NULL, NULL, NULL, NULL, n);
+    rc = from ? code_all(&k, 0, &g, &l, &r, NULL, from, out, NULL, NULL, NULL, NULL, NULL, n)
+              : code_all(&k, 0, &g, &l, NULL, NULL, NULL, out, NULL, NULL, NULL, NULL, NULL, n);
 done:
     tsj_free(&r);
     return rc;

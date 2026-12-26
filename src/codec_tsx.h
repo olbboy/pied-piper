@@ -15,5 +15,7 @@ size_t tsx_encode_f64(const double *s, size_t n, uint8_t *out, size_t cap);
 
 /* Decodes exactly n samples. 0 on success, -1 on malformed input. */
 int tsx_decode_f64(const uint8_t *in, size_t inlen, double *out, size_t n);
+/* The same, but calls `tell` now and then with how many numbers are done. */
+int tsx_decode_told(const uint8_t *in, size_t inlen, double *out, size_t n, void (*tell)(void *arg, size_t done), void *arg);
 
 #endif /* PP_CODEC_TSX_H */

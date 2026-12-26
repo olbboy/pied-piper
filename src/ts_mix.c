@@ -15,6 +15,7 @@
  * Whole numbers throughout, but for bare doubles, which are multiplied by a power
  * of two and back. */
 #define NUM_MAXC 18
+#define NUM_NIN  40
 #include "ts_mix.h"
 #include "cm_num.h"
 #include "cm_ols.h"
@@ -53,9 +54,13 @@ struct tsm {
     double fix, unfix;
     int back[NLEFT], lscale[NLEFT];
     int32_t *left[NLEFT];
+    struct { tsj_col_t of; int64_t was; } src[NLEFT];
+    tsj_from_t *from;
+    size_t ready;               /* rows of left[] */
     way_t way[2];
     int64_t *seen;              /* encoder: the guesses for each row */
     int looking, bad;
+    int nfit;                   /* the second is only a guess: no context asks for it */
     list_t *list[2], *l;
 
     /* what the fits go by */
@@ -98,7 +103,7 @@ CM_INLINE double of_order(int64_t o) {
 tsm_t *tsm_new(size_t n, int bits) {
     tsm_t *m = calloc(1, sizeof *m);
     if (!m) return NULL;
-    m->n = n; m->bits = bits; m->fix = m->unfix = 1;
+    m->n = n; m->bits = bits; m->fix = m->unfix = 1; m->nfit = 2;
     return m;
 }
 void tsm_free(tsm_t *m) {
@@ -116,17 +121,31 @@ static void set_scale(tsm_t *m, int scale) {
     m->scale = scale; m->fix = ldexp(1, scale); m->unfix = ldexp(1, -scale);
 }
 
-/* The differences of one, as whole numbers. */
-static int load_left(tsm_t *m, int k, tsj_from_t *from) {
-    tsj_col_t c = from->get(from, m->back[k]);
-    if (!c.v || !(m->left[k] = malloc((m->n + 1) * sizeof(int32_t)))) return -1;
-    const double by = ldexp(1, m->lscale[k]);
-    int64_t held = 0, was = 0;
-    for (size_t i = 0; i < m->n; i++) {
-        held = tsj_fixed(c.v[i * c.step], by, TSJ_WIDE, held);
-        m->left[k][i] = i ? lim(wsub(held, was), WIDE) : 0;
-        was = held;
+/* The differences of each, as whole numbers. */
+static int load_left(tsm_t *m, tsj_from_t *from) {
+    m->from = from;
+    for (int k = 0; k < m->nleft; k++) {
+        m->src[k].of = from->get(from, m->back[k]);
+        if (!m->src[k].of.v || !(m->left[k] = malloc((m->n + 1) * sizeof(int32_t)))) return -1;
     }
+    return m->nleft && from->wait ? 0 : tsm_more(m, m->n);
+}
+int tsm_more(tsm_t *m, size_t upto) {
+    if (upto > m->n) upto = m->n;
+    if (upto <= m->ready) return 0;
+    for (int k = 0; k < m->nleft; k++) {
+        if (m->from->wait && m->from->wait(m->from, m->back[k], upto)) return -1;
+        const tsj_col_t c = m->src[k].of;
+        const double by = ldexp(1, m->lscale[k]);
+        int64_t held = m->src[k].was, was = held;
+        for (size_t i = m->ready; i < upto; i++) {
+            held = tsj_fixed(c.v[i * c.step], by, TSJ_WIDE, held);
+            m->left[k][i] = i ? lim(wsub(held, was), WIDE) : 0;
+            was = held;
+        }
+        m->src[k].was = was;
+    }
+    m->ready = upto;
     return 0;
 }
 
@@ -208,7 +227,7 @@ static void guess(tsm_t *m, int64_t known, int64_t usual, int64_t *g) {
         m->f[k++] = m->left[j][m->row];
         m->f[k++] = m->row ? m->left[j][m->row - 1] : 0;
     }
-    for (int j = 0; j < 2; j++) {
+    for (int j = 0; j < m->nfit; j++) {
         m->fit[j].n = k;
         int64_t v = wadd(m->q1, unscaled(m, cm_ols_predict(&m->fit[j], m->f)));
         g[G_FIT + j] = m->bits ? order_of((double)v * m->unfix) : v;
@@ -217,7 +236,7 @@ static void guess(tsm_t *m, int64_t known, int64_t usual, int64_t *g) {
 
 CM_HOT
 static void refit(tsm_t *m, int32_t y) {
-    for (int j = 0; j < 2; j++) {
+    for (int j = 0; j < m->nfit; j++) {
         cm_ols_add(&m->fit[j], m->f, y, fades[j]);
         if (++m->fit[j].tick >= 4) { m->fit[j].tick = 0; cm_ols_solve(&m->fit[j], 16); }
     }
@@ -342,7 +361,7 @@ int tsm_plan(tsm_t *m, const double *s, const int64_t *nn, const uint8_t *hole, 
     while (m->shift < 62 && ldexp(usual, -m->shift) > 4096) m->shift++;          /* to 12 bits */
     while (m->shift > -8 && ldexp(usual, -m->shift) < 16) m->shift--;            /* or 4 */
     int rc = from ? find_left(m, nn, from) : 0;
-    for (int k = 0; k < m->nleft && !rc; k++) rc = load_left(m, k, from);
+    if (!rc && from) rc = load_left(m, from);
     free(own);
     if (rc || !(m->seen = malloc(n * NGUESS * sizeof *m->seen))) return -1;
     m->looking = 1;
@@ -431,6 +450,7 @@ int tsm_get(tsm_t *m, const uint8_t *in, size_t inlen, size_t *at, tsj_from_t *f
     int b = in[(*at)++], v;
     w->base = b & 7; m->ruled = b >> 3 & 1; w->listed = b >> 4 & 1; m->nleft = b >> 5;
     m->shift = in[(*at)++] - 8;
+    m->nfit = w->base == G_QUICK ? 2 : 1;
     if (w->base >= NGUESS || m->nleft > NLEFT || m->shift > 62) return -1;
     if (!w->listed && (w->low = in[(*at)++]) > 60) return -1;
     if (m->bits) {
@@ -443,8 +463,8 @@ int tsm_get(tsm_t *m, const uint8_t *in, size_t inlen, size_t *at, tsj_from_t *f
         m->back[k] = in[(*at)++];
         if ((v = get_num(in, inlen, at, 2 * MAXSCALE)) < 0) return -1;
         m->lscale[k] = (int)unzig((uint64_t)v);
-        if (load_left(m, k, from)) return -1;
     }
+    if (from && load_left(m, from)) return -1;
     return m->ruled;
 }
 
@@ -529,7 +549,7 @@ int64_t tsm_row(tsm_t *m, int64_t known, int64_t usual, int lean, int64_t x) {
     const list_t *l = m->l;
     const int64_t base = g[w->base];
     int64_t o[NGUESS];                          /* the other guesses, as this one sees them */
-    for (int k = 0; k < NGUESS; k++) {
+    for (int k = 0; k < G_QUICK; k++) {
         o[k] = wsub(g[k], base);
         o[k] = l ? where(l, o[k]) - l->zero : down(o[k], w->low);
     }
@@ -571,9 +591,8 @@ int64_t tsm_row(tsm_t *m, int64_t known, int64_t usual, int lean, int64_t x) {
     if (l) miss = code_item(m, cx, sel, &e) - l->zero;
     else {
         miss = cm_num_code(m->num, NC, cx, sel, down(e, w->low), LIMIT);
-        uint64_t u = (uint64_t)miss;
-        for (int k = w->low - 1; k >= 0; k--) u = u << 1 | (uint64_t)cm_ac_code(ac, (int)((uint64_t)e >> k & 1), 32768);
-        e = (int64_t)u;
+        const uint64_t some = (((uint64_t)1 << w->low) - 1);
+        e = (int64_t)((uint64_t)miss << w->low | cm_ac_raw(ac, (uint64_t)e & some, w->low));
     }
     if (ac->overflow) m->bad = 1;
 

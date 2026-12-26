@@ -78,7 +78,8 @@ typedef struct {
     int      codec;
     int      max;                 /* version 3 payloads */
     int      nthreads;
-    int      inner;               /* threads within a block, where a codec can use them */
+    int      share;               /* ts: threads to share out among the blocks of a wave */
+    int      inner;               /* so many within each, where a codec can use them */
     int      cols;                /* ts: columns the numbers are rows of */
     int      nslots;              /* slots actually filled this wave */
     uint32_t block_bytes;
@@ -145,14 +146,13 @@ static int pack_threads(int codec, int nthreads, uint32_t block_bytes) {
 }
 
 /* A table is one large block, and its columns are what can be shared out. So few
- * blocks at a time, and what threads are left over go inside them. */
-static int ts_threads(int nthreads, uint32_t block_bytes, int max, uint64_t nblocks, int *inner) {
+ * blocks at a time, and what threads are left over go inside them, see wave_run. */
+static int ts_threads(int nthreads, uint32_t block_bytes, int max, uint64_t nblocks) {
     int n = nthreads, fit = (int)(2 * TS_TABLE_BYTES / block_bytes);
     if (block_bytes > (max ? MAX_BLOCK_BYTES : TS_BLOCK_BYTES)) {
         if (n > fit) n = fit < 1 ? 1 : fit;
         if ((uint64_t)n > nblocks) n = nblocks ? (int)nblocks : 1;
     }
-    *inner = (nthreads + n - 1) / n;
     return n;
 }
 
@@ -211,6 +211,7 @@ static int wave_run(wave_t *w, void *(*fn)(void *)) {
     pthread_t th[MAX_THREADS];
     warg_t args[MAX_THREADS];
     int n = w->nthreads < w->nslots ? w->nthreads : w->nslots;
+    w->inner = n && w->share > n ? (w->share + n - 1) / n : 1;
     if (n == 1) {                       /* nothing to run beside */
         args[0].w = w; args[0].tid = 0;
         fn(&args[0]);
@@ -443,7 +444,7 @@ static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
     uint8_t meta[VID_META_FIXED + Y4M_MAX_HDR];
     uint32_t meta_len = 0;
     uint32_t block_bytes, tail = 0;
-    int cols = 1, inner = 1;
+    int cols = 1;
     uint64_t usable, nframes = 0;
 
     memset(&y4m, 0, sizeof y4m);
@@ -499,7 +500,7 @@ static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
         tail = codec == CODEC_TS ? (uint32_t)(orig % 8) : 0;
         usable = orig - tail;
         if (codec == CODEC_TS)
-            nthreads = ts_threads(nthreads, block_bytes, max, (usable + block_bytes - 1) / block_bytes, &inner);
+            nthreads = ts_threads(nthreads, block_bytes, max, (usable + block_bytes - 1) / block_bytes);
     }
 
     uint64_t nblocks64 = (usable + block_bytes - 1) / block_bytes;
@@ -522,7 +523,7 @@ static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
         fprintf(stderr, "pp: out of memory for wave buffers\n");
         fclose(fi); fclose(fo); remove(outp); return 1;
     }
-    w.cols = cols; w.inner = inner;
+    w.cols = cols; w.share = codec == CODEC_TS ? o->nthreads : 1;
     if (codec == CODEC_VID) {
         w.geom = y4m.geom;
         w.frame_bytes = (uint32_t)vid_frame_bytes(&y4m.geom);
@@ -742,7 +743,7 @@ static int read_archive(const char *inp, const char *outp, const char *refp,
     }
 
     uint64_t usable, frame_bytes = 0;
-    int inner = 1;
+    const int share = nthreads;
     if (codec == CODEC_VID) {
         frame_bytes = vid_frame_bytes(&y4m.geom);
         uint64_t stride = frame_bytes + y4m.marker_len;
@@ -757,7 +758,7 @@ static int read_archive(const char *inp, const char *outp, const char *refp,
         nthreads = vid_threads(nthreads, block_bytes);
     } else {
         usable = orig - tail;
-        nthreads = codec == CODEC_TS ? ts_threads(nthreads, block_bytes, max, nblocks, &inner)
+        nthreads = codec == CODEC_TS ? ts_threads(nthreads, block_bytes, max, nblocks)
                                      : pack_threads(codec, nthreads, block_bytes);
     }
     if ((uint64_t)nblocks * block_bytes < usable ||
@@ -783,7 +784,7 @@ static int read_archive(const char *inp, const char *outp, const char *refp,
         fprintf(stderr, "pp: out of memory for wave buffers\n");
         free(table); fclose(fi); return 1;
     }
-    w.inner = inner;
+    w.share = codec == CODEC_TS ? share : 1;
     if (codec == CODEC_VID) {
         w.geom = y4m.geom;
         w.frame_bytes = (uint32_t)frame_bytes;

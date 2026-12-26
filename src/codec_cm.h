@@ -15,6 +15,8 @@ size_t cmc_encode(const uint8_t *in, size_t n, uint8_t *out, size_t cap);
 
 /* Decodes exactly n bytes. 0 on success, -1 on malformed input. */
 int cmc_decode(const uint8_t *in, size_t inlen, uint8_t *out, size_t n);
+/* The same, but calls `tell` now and then with how many bytes are done. */
+int cmc_decode_told(const uint8_t *in, size_t inlen, uint8_t *out, size_t n, void (*tell)(void *arg, size_t done), void *arg);
 
 /* The same for data made of parts with rows of different lengths, such as the
  * contents of an archive, starting from what `dict` teaches. `unit` is the

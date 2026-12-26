@@ -30,6 +30,8 @@ size_t tsm_end(tsm_t *m);                       /* the size, which may be 0; see
 #define TSM_HDR 128
 size_t tsm_put(const tsm_t *m, uint8_t *out);
 int    tsm_get(tsm_t *m, const uint8_t *in, size_t inlen, size_t *at, tsj_from_t *from);
+/* The columns to the left are needed up to this row: 0, or -1 if they never come. */
+int    tsm_more(tsm_t *m, size_t upto);
 int    tsm_open(tsm_t *m, const uint8_t *in, size_t inlen);
 
 /* One row: codes x, or decodes and returns it. known is what the other columns

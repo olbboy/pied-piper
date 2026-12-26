@@ -42,8 +42,9 @@
 #define CM_ST_MAX 2815
 
 extern uint16_t cm_squash_tab[2 * CM_ST_MAX + 1];   /* log-odds -> P, 16 bit */
-extern int16_t  cm_stretch_tab[1 << 15];            /* P, 15 bit -> log-odds */
+extern int16_t  cm_stretch_tab[(1 << 15) + 1];            /* P, 15 bit -> log-odds */
 extern int32_t  cm_rate_tab[1024];                  /* 65536 / (n + 1.5) */
+extern int      cm_avx2;                            /* may cm_avx2.h be used here? */
 
 void cm_init(void);                                 /* idempotent; call before threads */
 
@@ -100,6 +101,28 @@ CM_INLINE int cm_ac_code(cm_ac_t *a, int bit, uint32_t p1) {
         a->hi = (a->hi << 8) | 255;
     }
     return bit;
+}
+
+/* `n` bits, the highest first, that nothing is known about: cm_ac_code with a
+ * probability of a half each, without asking the processor to guess them. */
+CM_INLINE uint64_t cm_ac_raw(cm_ac_t *a, uint64_t v, int n) {
+    if (!a->dec) {
+        for (int k = n - 1; k >= 0; k--) cm_ac_code(a, (int)(v >> k & 1), 32768);
+        return v;
+    }
+    uint64_t u = 0;
+    while (n--) {
+        const uint32_t mid = a->lo + ((a->hi - a->lo) >> 1), no = 0 - (uint32_t)(a->x > mid);
+        a->lo += (mid + 1 - a->lo) & no;
+        a->hi = mid + ((a->hi - mid) & no);
+        u = u << 1 | (no + 1);
+        while (((a->lo ^ a->hi) & 0xFF000000u) == 0) {
+            a->x = (a->x << 8) | cm_ac_byte(a);
+            a->lo <<= 8;
+            a->hi = (a->hi << 8) | 255;
+        }
+    }
+    return u;
 }
 
 static inline size_t cm_enc_flush(cm_ac_t *a) {
@@ -164,6 +187,11 @@ CM_INLINE void cm_train(int32_t *w, const int32_t *x, int n, int32_t err) {
         w[i] = v > CM_W_MAX ? CM_W_MAX : v < -CM_W_MAX ? -CM_W_MAX : v;
     }
 }
+
+/* Whether cm_train would leave the weights as they are, for inputs that are
+ * log-odds: 2 * CM_ST_MAX is less than the half that rounds up. Of the bits of a
+ * column of doubles most are as good as certain, so this is the usual case. */
+CM_INLINE int cm_idle(int32_t err) { return (uint32_t)(err + 2) <= 4; }
 
 /* ---------------- final correction ----------------
  * Interpolated map from (small context, mixed estimate) to the probability that

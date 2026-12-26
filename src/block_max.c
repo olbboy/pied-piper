@@ -33,7 +33,12 @@ static size_t col_encode(const double *s, size_t n, tsg_column_t *c, size_t len,
     (void)c; (void)len;
     return bm_encode(CODEC_TS, (const uint8_t *)s, n * 8, NULL, NULL, 0, out, cap, 1);
 }
-static int col_decode(const uint8_t *in, size_t inlen, double *out, size_t n) {
+static void tell_bytes(void *arg, size_t done) { tsj_from_t *from = arg; from->tell(from, done / 8); }
+static void tell_numbers(void *arg, size_t done) { tsj_from_t *from = arg; from->tell(from, done); }
+static int col_decode(const uint8_t *in, size_t inlen, double *out, size_t n, tsj_from_t *from) {
+    /* the slow ones, if someone may be waiting for them */
+    if (from && from->tell && inlen && in[0] == M_CM) return cmc_decode_told(in + 1, inlen - 1, (uint8_t *)out, n * 8, tell_bytes, from);
+    if (from && from->tell && inlen && in[0] == M_TSX) return tsx_decode_told(in + 1, inlen - 1, out, n, tell_numbers, from);
     return bm_decode(CODEC_TS, in, inlen, (uint8_t *)out, n * 8, NULL, 1);
 }
 /* One that is all there is. */

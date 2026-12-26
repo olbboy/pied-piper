@@ -93,148 +93,216 @@ static int get_weight(const uint8_t *in, size_t len, size_t *at, int64_t *w) {
 
 /* ---------------- both directions ---------------- */
 
+/* A source, and how far it has been followed. */
+#define PAST 4                      /* rows back that a term reaches */
+typedef struct {
+    int op, back, other, terms, size;
+    double by;
+    tsj_col_t a, b;
+    int32_t past[PAST];             /* its last numbers, the latest last */
+    int64_t w[NTERM];
+} feed_t;
+struct tsj_work {
+    tsj_from_t *from;
+    size_t n, ready;                /* rows, and those that are done */
+    int nlively, nsrc, by;
+    int64_t one, held;
+    feed_t lively[MAXLEAN], src[NSRC];
+    int32_t x[PAST + TSJ_PACE], live[TSJ_PACE];
+};
+
 void tsj_free(tsj_rule_t *r) {
-    free(r->known); free(r->lean); free(r->live);
-    r->known = NULL; r->lean = NULL; r->live = NULL;
+    free(r->known); free(r->lean); free(r->live); free(r->work);
+    r->known = NULL; r->lean = NULL; r->live = NULL; r->work = NULL;
 }
 
-static int get_source(const uint8_t *in, size_t len, size_t *at, tsj_from_t *from, int op, tsj_col_t *a, tsj_col_t *b) {
+static int get_source(const uint8_t *in, size_t len, size_t *at, tsj_from_t *from, int op, feed_t *s) {
     uint64_t d;
+    s->op = op;
     if (get_num(in, len, at, &d) || d < 1 || d > (uint64_t)from->left) return -1;
-    *a = *b = from->get(from, (int)d);
-    if (!a->v) return -1;
+    s->back = s->other = (int)d;
+    s->a = s->b = from->get(from, (int)d);
+    if (!s->a.v) return -1;
     if (op == OP_ONE) return 0;
     if (get_num(in, len, at, &d) || d < 1 || d > (uint64_t)from->left) return -1;
-    *b = from->get(from, (int)d);
-    return b->v ? 0 : -1;
+    s->other = (int)d;
+    s->b = from->get(from, (int)d);
+    return s->b.v ? 0 : -1;
+}
+static int get_by(const uint8_t *in, size_t len, size_t *at, feed_t *s) {
+    int scale;
+    if (get_scale(in, len, at, &scale)) return -1;
+    s->by = ldexp(1, scale);
+    return 0;
+}
+static int wait_for(const struct tsj_work *k, const feed_t *s, size_t upto) {
+    if (!k->from->wait) return 0;
+    return k->from->wait(k->from, s->back, upto) || (s->other != s->back && k->from->wait(k->from, s->other, upto));
 }
 
-/* A source in 30 bits. */
-static void narrow(int32_t *x, int op, tsj_col_t a, tsj_col_t b, int scale, size_t n) {
-    const double by = ldexp(1, scale);
-    int32_t held = 0;
-#define EACH(expr) for (size_t i = 0; i < n; i++) x[i] = held = (int32_t)tsj_fixed(expr, by, NARROW, held)
-    if (op == OP_ONE) EACH(a.v[i * a.step]);
-    else EACH(combine(op, a.v[i * a.step], b.v[i * b.step]));
+/* A source in 30 bits, for m rows from row i on; x[-1] is the one before. */
+static void narrow(int32_t *x, feed_t *s, size_t i, size_t m) {
+    const tsj_col_t a = {s->a.v + i * s->a.step, s->a.step}, b = {s->b.v + i * s->b.step, s->b.step};
+    const double by = s->by;
+    int32_t held = s->past[PAST - 1];
+    memcpy(x - PAST, s->past, sizeof s->past);
+#define EACH(expr) for (size_t t = 0; t < m; t++) x[t] = held = (int32_t)tsj_fixed(expr, by, NARROW, held)
+    if (s->op == OP_ONE) EACH(a.v[t * a.step]);
+    else EACH(combine(s->op, a.v[t * a.step], b.v[t * b.step]));
 #undef EACH
+    memmove(s->past, x + m - PAST, sizeof s->past);
 }
 
-static void add_term(int64_t *sum, const int32_t *x, int term, int64_t w, size_t n) {
+static void add_term(int64_t *sum, const int32_t *x, int term, int64_t w, size_t i, size_t m) {
     const uint64_t u = (uint64_t)w;
     uint64_t *t = (uint64_t *)sum;
-    if (term == 1) { for (size_t i = 1; i < n; i++) t[i] += u * (uint64_t)(int64_t)x[i - 1]; return; }
-    size_t lag = term ? (size_t)term - 1 : 0;
-    for (size_t i = lag + 1; i < n; i++) t[i] += u * (uint64_t)((int64_t)x[i - lag] - x[i - lag - 1]);
+    const size_t lag = term > 1 ? (size_t)term - 1 : 0, from = i > lag ? 0 : lag + 1 - i;
+    if (term == 1) for (size_t k = from; k < m; k++) t[k] += u * (uint64_t)(int64_t)x[(ptrdiff_t)k - 1];
+    else for (size_t k = from; k < m; k++) t[k] += u * (uint64_t)((int64_t)x[(ptrdiff_t)(k - lag)] - x[(ptrdiff_t)(k - lag) - 1]);
 }
 
 /* How long a column's differences are against what they have been of late, in
  * sixteenths of a bit. */
-static void add_lively(int32_t *sum, const int32_t *x, size_t n) {
-    int size = 0;
-    for (size_t i = 1; i < n; i++) {
-        int len = bits_of(zig((int64_t)x[i] - x[i - 1])) * 16;
-        sum[i] += len - size;
+static void add_lively(int32_t *sum, const int32_t *x, int *was, size_t i, size_t m) {
+    int size = *was;
+    for (size_t k = i == 0; k < m; k++) {
+        int len = bits_of(zig((int64_t)x[k] - x[(ptrdiff_t)k - 1])) * 16;
+        sum[k] += len - size;
         size += (len - size) / 4;
     }
+    *was = size;
+}
+
+static inline int16_t weigh(int32_t live, int by, int k) { return (int16_t)(live * by / (8 * k)); }
+
+int tsj_more(tsj_rule_t *r, size_t upto) {
+    struct tsj_work *k = r->work;
+    if (!k || upto <= k->ready) return 0;
+    if (upto > k->n) upto = k->n;
+    for (int j = 0; j < k->nlively; j++) if (wait_for(k, &k->lively[j], upto)) return -1;
+    for (int j = 0; j < k->nsrc; j++) if (wait_for(k, &k->src[j], upto)) return -1;
+    for (size_t i = k->ready, m; i < upto; i += m) {
+        int32_t *x = k->x + PAST;
+        m = upto - i < TSJ_PACE ? upto - i : TSJ_PACE;
+        if (k->nlively) {
+            memset(k->live, 0, m * sizeof *k->live);
+            for (int j = 0; j < k->nlively; j++) {
+                narrow(x, &k->lively[j], i, m);
+                add_lively(k->live, x, &k->lively[j].size, i, m);
+            }
+            for (size_t t = 0; t < m; t++) r->lean[i + t] = weigh(k->live[t], k->by, k->nlively);
+            if (r->live) memcpy(r->live + i, k->live, m * sizeof *k->live);
+        }
+        if (r->kind == TSJ_SAME) {
+            const feed_t *s = &k->src[0];
+            for (size_t t = i; t < i + m; t++) {
+                double z = combine(s->op, s->a.v[t * s->a.step], s->b.v[t * s->b.step]);
+                if (z - z == 0) k->held = order_of(z);
+                r->known[t] = k->held;
+            }
+        }
+        if (r->kind == TSJ_SUM) {
+            for (size_t t = i; t < i + m; t++) r->known[t] = k->one;
+            for (int j = 0; j < k->nsrc; j++) {
+                narrow(x, &k->src[j], i, m);
+                for (int t = 0; t < NTERM; t++) if (k->src[j].terms >> t & 1) add_term(r->known + i, x, t, k->src[j].w[t], i, m);
+            }
+        }
+    }
+    k->ready = upto;
+    return 0;
 }
 
 void tsj_weigh_lean(tsj_rule_t *r, int by, size_t n) {
     if (!by) { free(r->lean); r->lean = NULL; return; }
     if (!r->lean && !(r->lean = malloc((n + 1) * sizeof *r->lean))) return;
-    for (size_t i = 0; i < n; i++) r->lean[i] = (int16_t)(r->live[i] * by / (8 * r->nlive));
+    for (size_t i = 0; i < n; i++) r->lean[i] = weigh(r->live[i], by, r->nlive);
 }
 
+static struct tsj_work *new_work(tsj_from_t *from, size_t n) {
+    struct tsj_work *k = calloc(1, sizeof *k);
+    if (k) { k->from = from; k->n = n; }
+    return k;
+}
 /* From the strength on. */
-static int load_lean(tsj_rule_t *r, const uint8_t *in, size_t inlen, size_t *at, tsj_from_t *from, int32_t *x, size_t n) {
-    int scale;
-    tsj_col_t a, b;
+static int load_lean(tsj_rule_t *r, const uint8_t *in, size_t inlen, size_t *at) {
+    struct tsj_work *k = r->work;
     if (inlen - *at < 2) return -1;
-    int by = in[(*at)++], k = r->nlive = in[(*at)++];
-    if (by < 1 || by > 16 || k < 1 || k > MAXLEAN) return -1;
-    r->live = calloc(n + 1, sizeof *r->live);
-    r->lean = malloc((n + 1) * sizeof *r->lean);
-    if (!r->live || !r->lean) return -1;
-    for (int j = 0; j < k; j++) {
-        if (get_source(in, inlen, at, from, OP_ONE, &a, &b) || get_scale(in, inlen, at, &scale)) return -1;
-        narrow(x, OP_ONE, a, b, scale, n);
-        add_lively(r->live, x, n);
-    }
-    tsj_weigh_lean(r, by, n);
+    k->by = in[(*at)++]; k->nlively = r->nlive = in[(*at)++];
+    if (k->by < 1 || k->by > 16 || k->nlively < 1 || k->nlively > MAXLEAN) { k->nlively = 0; return -1; }
+    if (!(r->lean = malloc((k->n + 1) * sizeof *r->lean))) return -1;
+    for (int j = 0; j < k->nlively; j++)
+        if (get_source(in, inlen, at, k->from, OP_ONE, &k->lively[j]) || get_by(in, inlen, at, &k->lively[j])) return -1;
     return 0;
 }
 
 int tsj_add_lean(tsj_rule_t *r, const tsj_head_t *h, tsj_from_t *from, size_t n) {
     size_t at = 1;
-    int32_t *x = malloc(n * sizeof *x + 4);
-    int rc = x ? load_lean(r, h->b, h->len, &at, from, x, n) : -1;
-    free(x);
-    if (rc) { free(r->lean); free(r->live); r->lean = NULL; r->live = NULL; }
+    tsj_rule_t t;
+    memset(&t, 0, sizeof t);
+    t.work = new_work(from, n); t.live = malloc((n + 1) * sizeof *t.live);
+    int rc = t.work && t.live ? load_lean(&t, h->b, h->len, &at) || tsj_more(&t, n) ? -1 : 0 : -1;
+    if (!rc) {
+        free(r->lean); free(r->live);
+        r->lean = t.lean; r->live = t.live; r->nlive = t.nlive;
+        t.lean = NULL; t.live = NULL;
+    }
+    tsj_free(&t);
     return rc;
 }
 
 int tsj_load(tsj_rule_t *r, const uint8_t *in, size_t inlen, size_t *at, int bits, tsj_from_t *from, size_t n) {
     uint64_t v;
-    int32_t *x = NULL;
-    int rc = -1, scale;
-    tsj_col_t a, b;
+    int scale;
     memset(r, 0, sizeof *r);
     if (*at >= inlen || in[*at] > 6 || (in[*at] & 3) > TSJ_SAME) return -1;
     r->kind = in[*at] & 3; r->bits = bits;
     int lean = in[(*at)++] >> 2;
     if (r->kind == TSJ_SAME && !bits) return -1;
-    if (!(x = malloc(n * sizeof *x + 4))) return -1;
-    if (lean) {
-        if (load_lean(r, in, inlen, at, from, x, n)) goto done;
-        free(r->live); r->live = NULL;
+    struct tsj_work *k = r->work = new_work(from, n);
+    if (!k || (lean && load_lean(r, in, inlen, at))) goto bad;
+    if (r->kind == TSJ_USUAL) {
+        if (!lean) goto bad;
+        goto good;
     }
-    if (r->kind == TSJ_USUAL) { rc = lean ? 0 : -1; goto done; }
-    if (!(r->known = calloc(n + 1, sizeof *r->known))) goto done;
+    if (!(r->known = calloc(n + 1, sizeof *r->known))) goto bad;
     if (r->kind == TSJ_SAME) {
-        if (*at >= inlen) goto done;
+        if (*at >= inlen) goto bad;
         int op = in[(*at)++];
-        int64_t held = 0;
-        if (op >= NOP || get_source(in, inlen, at, from, op, &a, &b)) goto done;
-        for (size_t i = 0; i < n; i++) {
-            double z = combine(op, a.v[i * a.step], b.v[i * b.step]);
-            if (z - z == 0) held = order_of(z);
-            r->known[i] = held;
-        }
-        rc = 0;
-        goto done;
+        if (op >= NOP || get_source(in, inlen, at, from, op, &k->src[0])) goto bad;
+        k->nsrc = 1;
+        goto good;
     }
-    if (*at >= inlen || in[*at] > 62) goto done;
+    if (*at >= inlen || in[*at] > 62) goto bad;
     r->shift = in[(*at)++];
     if (bits) {
-        if (get_scale(in, inlen, at, &scale)) goto done;
+        if (get_scale(in, inlen, at, &scale)) goto bad;
         r->fix = ldexp(1, scale); r->unfix = ldexp(1, -scale);
     }
-    int64_t one, w;
+    int64_t one;
     if (get_weight(in, inlen, at, &one) || get_weight(in, inlen, at, &r->level) ||
-        get_num(in, inlen, at, &v) || v >> TSJ_LAGS) goto done;
+        get_num(in, inlen, at, &v) || v >> TSJ_LAGS) goto bad;
     for (int l = 0; l < TSJ_LAGS; l++) if (v >> l & 1) {
-        if (get_weight(in, inlen, at, &r->w[r->nlag])) goto done;
+        if (get_weight(in, inlen, at, &r->w[r->nlag])) goto bad;
         r->lag[r->nlag++] = l + 1;
     }
-    one = (int64_t)((uint64_t)one + (r->shift ? (uint64_t)1 << (r->shift - 1) : 0));
-    for (size_t i = 0; i < n; i++) r->known[i] = one;
-    if (*at >= inlen || in[*at] > NSRC) goto done;
-    for (int k = in[(*at)++]; k > 0; k--) {
-        if (*at >= inlen || in[*at] >= NOP) goto done;
+    k->one = (int64_t)((uint64_t)one + (r->shift ? (uint64_t)1 << (r->shift - 1) : 0));
+    if (*at >= inlen || in[*at] > NSRC) goto bad;
+    for (int left = in[(*at)++]; left > 0; left--) {
+        feed_t *s = &k->src[k->nsrc];
+        if (*at >= inlen || in[*at] >= NOP) goto bad;
         int op = in[(*at)++];
-        if (get_source(in, inlen, at, from, op, &a, &b) || get_scale(in, inlen, at, &scale)) goto done;
-        if (*at >= inlen || in[*at] >> NTERM) goto done;
-        int terms = in[(*at)++];
-        narrow(x, op, a, b, scale, n);
-        for (int t = 0; t < NTERM; t++) if (terms >> t & 1) {
-            if (get_weight(in, inlen, at, &w)) goto done;
-            add_term(r->known, x, t, w, n);
-        }
+        if (get_source(in, inlen, at, from, op, s) || get_by(in, inlen, at, s)) goto bad;
+        if (*at >= inlen || in[*at] >> NTERM) goto bad;
+        s->terms = in[(*at)++];
+        for (int t = 0; t < NTERM; t++) if (s->terms >> t & 1 && get_weight(in, inlen, at, &s->w[t])) goto bad;
+        k->nsrc++;
     }
-    rc = 0;
-done:
-    free(x);
-    if (rc) tsj_free(r);
-    return rc;
+good:
+    if (from->wait || !tsj_more(r, n)) return 0;
+bad:
+    tsj_free(r);
+    return -1;
 }
 
 /* ---------------- finding the weights (encoder only) ---------------- */
@@ -614,8 +682,8 @@ int tsj_find_lean(const tsj_job_t *j, const int64_t *miss, tsj_from_t *from, con
     int near = from->left < TRY ? from->left : TRY, k = 0, who[MAXLEAN], scale[MAXLEAN];
     double best[MAXLEAN];
     if (!near || n < 128) return 0;
-    int32_t *mine = calloc(2 * n, sizeof *mine), *its = mine + n, *x = malloc(n * sizeof *x);
-    if (!mine || !x) goto done;
+    int32_t *mine = calloc(2 * n, sizeof *mine), *its = mine + n, *room = malloc((PAST + n) * sizeof *room), *x = room + PAST;
+    if (!mine || !room) goto done;
     int size = 0;
     for (size_t i = 0; i < n; i++) {
         if (j->hole[first + i]) continue;
@@ -637,9 +705,12 @@ int tsj_find_lean(const tsj_job_t *j, const int64_t *miss, tsj_from_t *from, con
         int s = scale_for(step, 1), most = scale_for(top, 29);
         if (s > most) s = most;
         col.v += first * col.step;
-        narrow(x, OP_ONE, col, col, s, n);
+        feed_t f;
+        memset(&f, 0, sizeof f);
+        f.a = f.b = col; f.by = ldexp(1, s);
+        narrow(x, &f, 0, n);
         memset(its, 0, n * sizeof *its);
-        add_lively(its, x, n);
+        add_lively(its, x, &f.size, 0, n);
         double mx = 0, xx = 0;
         for (size_t i = 0; i < n; i++) { mx += (double)mine[i] * its[i]; xx += (double)its[i] * its[i]; }
         double r = xx > 0 && mm > 0 ? mx / sqrt(xx * mm) : 0;
@@ -649,7 +720,7 @@ int tsj_find_lean(const tsj_job_t *j, const int64_t *miss, tsj_from_t *from, con
         if (at < MAXLEAN) { best[at] = r; who[at] = c; scale[at] = s; }
     }
 done:
-    free(mine); free(x);
+    free(mine); free(room);
     if (!k) return 0;
     h->len = 0;
     h->b[h->len++] = (uint8_t)((was->len ? was->b[0] : TSJ_USUAL) | 4);
