@@ -334,8 +334,9 @@ size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) 
 
 /* A table: each column is what the function above makes of it. */
 #define TS_TABLE 4                       /* 0 raw, 1 v1, 2 and 3 in ts_grid.h */
+#define TS_JOINED 5                      /* only in a table */
 static size_t room_for(size_t n) { return ts_max_comp_size(n); }
-static const tst_coder_t one_column = {room_for, ts_encode_f64, ts_decode_f64, TS_TABLE};
+static const tst_coder_t one_column = {room_for, ts_encode_f64, ts_decode_f64, TS_TABLE, TS_JOINED};
 
 size_t ts_encode_rows(const double *samples, size_t n, int cols, uint8_t *out, size_t cap, int threads) {
     size_t len = 0;

@@ -1,6 +1,6 @@
 # Đề xuất: cải tiến `ts` theo ba giai đoạn
 
-Ngày: 2026-12-25. **Trạng thái: giai đoạn 1 xong ngày 26/12/2026, đạt cả các mốc ([báo cáo](reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)). Giai đoạn 2: xong phần tách cột ([báo cáo](reports/benchmark-261226-0600-pied-piper-ts-table-report.md)), chưa làm phần đoán chéo. Giai đoạn 3 chờ duyệt.**
+Ngày: 2026-12-25. **Trạng thái: giai đoạn 1 xong ngày 26/12/2026, đạt cả các mốc ([báo cáo](reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)). Giai đoạn 2: xong phần tách cột ([báo cáo](reports/benchmark-261226-0600-pied-piper-ts-table-report.md)); phần đoán chéo đã viết và đo, đạt mốc tập A nhưng trượt tập B ([báo cáo](reports/benchmark-261226-1500-pied-piper-ts-join-report.md)), chờ quyết định giữ hay bỏ. Giai đoạn 3 chờ duyệt.**
 
 ## Tóm tắt
 
@@ -142,9 +142,9 @@ Mỗi cột lấy tối đa 200.000 giá trị. Các cột chữ bị bỏ. Pcod
 
 ## Cần bạn quyết định
 
-Phần tách cột đã xong, theo lựa chọn ngày 26/12/2026. Còn hai việc chưa được duyệt:
+Phần tách cột đã xong, theo lựa chọn ngày 26/12/2026. Còn hai việc:
 
-1. **Đoán chéo giữa các cột.** Phép thử nhanh chỉ thấy lợi rõ ở 2 trên 6 bảng. Dừng nếu lãi dưới 3% trên tập A.
-2. **Giai đoạn 3.**
+1. **Đoán chéo giữa các cột: giữ hay bỏ.** Tập A giảm 6,57% (mốc 3%), tập B chỉ 0,97% (mốc 2%), 12 bảng gốc giảm 14,83%.
+2. **Giai đoạn 3**, chưa được duyệt.
 
-Tập B đã đo hai lần, chưa chỉnh gì theo nó, nên còn dùng lại được.
+Tập B đã đo ba lần, chưa chỉnh gì theo nó, nên còn dùng lại được. 12 bảng gốc cũng đã đo thêm một lần, sau khi chốt mã.

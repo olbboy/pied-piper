@@ -13,7 +13,8 @@
 #include <string.h>
 
 /* On disk: never renumber. */
-enum { M_RAW, M_TS, M_CM, M_TSX, M_VID, M_VIDX, M_MP3, M_PACK, M_CSV, M_TABLE };
+enum { M_RAW, M_TS, M_CM, M_TSX, M_VID, M_VIDX, M_MP3, M_PACK, M_CSV, M_TABLE,
+       M_JOINED /* a column in a table, see ts_table.h */ };
 
 void bm_init(void) { cm_init(); mp3c_init(); }
 
@@ -34,7 +35,7 @@ static size_t col_encode(const double *s, size_t n, uint8_t *out, size_t cap) {
 static int col_decode(const uint8_t *in, size_t inlen, double *out, size_t n) {
     return bm_decode(CODEC_TS, in, inlen, (uint8_t *)out, n * 8, NULL, 1);
 }
-static const tst_coder_t one_column = {col_room, col_encode, col_decode, M_TABLE};
+static const tst_coder_t one_column = {col_room, col_encode, col_decode, M_TABLE, M_JOINED};
 
 size_t bm_encode(int codec, const uint8_t *in, size_t n, const vid_geom_t *g,
                  vid_scratch_t *vs, int cols, uint8_t *out, size_t cap, int threads) {
