@@ -51,7 +51,7 @@ Khi mã hoá một cột, `src/ts_join.c` xem cả các cột bên trái nó, v�
 
 Trọng số do bộ nén tìm bằng bình phương tối thiểu, làm tròn thành số nguyên và ghi trong archive. Hai bên dựng dự đoán bằng cùng một hàm. Byte đầu của cột kiểu này là 5 (10 với `-x`); `pp` cũ từ chối bằng báo lỗi.
 
-Khi giải nhiều luồng, cột sau phải chờ các cột nó dựa vào, nên bảng có nhiều quan hệ được lợi ít hơn từ luồng thứ hai trở đi.
+Khi giải nhiều luồng, cột sau chạy ngay phía sau các cột nó dựa vào, cách vài nghìn hàng: mỗi cột báo tiến độ sau mỗi 4.096 hàng (`wait` và `tell` trong `ts_join.h`). Áp dụng cho mọi bảng `-x`, và cho chế độ thường khi bảng có ít cột; bảng nhiều cột ở chế độ thường được chia thành nhóm cột, nhóm sau vẫn chờ nhóm trước xong.
 
 ## Hai điều "middle-out" mua được, và cái giá của nó
 
@@ -356,13 +356,13 @@ pied-piper/
 │   ├── codec_lz.{h,c} # codec LZSS + length/distance entropy coding
 │   ├── codec_vid.{h,c}# codec video: MED/temporal/motion + context + range coder
 │   ├── block_max.{h,c}# chọn phương pháp cho từng block của container v3
-│   ├── cm*.{h,c}      # trộn context, mã hoá số nguyên, bình phương tối thiểu
+│   ├── cm*.{h,c}      # trộn context, mã hoá số nguyên, bình phương tối thiểu; cm_avx2.h: bản AVX2 của vòng lặp trong cùng
 │   ├── codec_cm.{h,c}, codec_tsx.{h,c}, codec_vidx.{h,c}   # lz, ts, vid của -x
 │   └── codec_mp3.{h,c}, mp3_*.{h,c}   # tháo khung MP3, dự đoán, bảng Huffman
 ├── tests/
 │   ├── test-roundtrip.sh   # 27 test: edge case, mọi chroma, corruption sweep
 │   ├── test-max.sh         # 58 test cho -x, mp3, t, v, tự nhận codec
-│   ├── test-ts.sh          # 12 test cho ts: cột đủ kiểu, bảng, archive đời cũ, archive bị phá
+│   ├── test-ts.sh          # 13 test cho ts: cột đủ kiểu, bảng, archive đời cũ, archive bị phá
 │   ├── test-fuzz.sh, fuzz-decode.c   # phá bộ giải dưới ASan + UBSan
 │   └── test-heavy.sh       # 4GB round-trip + trần RSS
 └── bench/

@@ -45,7 +45,9 @@ Từ 26/12/2026 mỗi cột còn được thử bằng `ts_mix.c` (mã 12). `tsx
 - **như một con số:** các bit thấp ghi nguyên nếu chỉ là nhiễu, phần còn lại qua bộ trộn;
 - **như một mục trong danh sách:** khi cột chỉ có ít bước nhảy khác nhau. Danh sách ghi trong archive kèm tần suất, hai bên dựng cùng một cây chia đôi theo tần suất, mỗi ngã rẽ là một bit cho bộ trộn.
 
-Cách này làm bảng cảm biến nhỏ thêm 1–6%, đổi lại cột kiểu này giải chậm hơn khoảng 10 lần ([báo cáo](../plans/reports/benchmark-261226-2330-pied-piper-ts-mix-report.md)).
+Cách này làm bảng cảm biến nhỏ thêm 1–6%, đổi lại cột kiểu này giải chậm hơn khoảng 10 lần so với cách nhanh ([báo cáo](../plans/reports/benchmark-261226-2330-pied-piper-ts-mix-report.md)).
+
+**Nhiều luồng và AVX2.** Các cột của một bảng được giải gối đầu nhau: cột sau chạy cách các cột nó cần vài nghìn hàng, nên bảng nhiều cột tận dụng được mọi nhân ([báo cáo](../plans/reports/benchmark-261227-0030-pied-piper-ts-x-restore-report.md)). Vòng lặp trong cùng của `cm`, bộ trộn và bộ hồi quy có bản AVX2 (`cm_avx2.h`), được chọn lúc chạy. Bản C thường ra đúng cùng kết quả; đặt biến môi trường `PP_PLAIN=1` để ép dùng nó, bộ test dùng cách này để so hai bản.
 
 ## Bảng CSV
 

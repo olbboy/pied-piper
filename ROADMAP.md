@@ -64,6 +64,7 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 
 ## Đã xong
 
+- **Giải `-x` của bảng cảm biến nhanh gấp 3** (27/12/2026): 2,4 → 7,1 MB/s với 4 luồng trên 12 bảng gốc, archive không đổi một byte. Với một luồng chỉ khoảng 1,3 lần. Còn mở: một luồng bị chặn bởi thời gian chờ bộ nhớ, muốn nhanh hơn nữa phải đổi định dạng ([báo cáo](plans/reports/benchmark-261227-0030-pied-piper-ts-x-restore-report.md)).
 - **`-x` trộn ngữ cảnh trên lưới của cột** (26/12/2026): bảng cảm biến nhỏ thêm 4,3% trên 12 bảng gốc và 1,2% trên 9 bảng giữ riêng để kiểm. Đổi lại, giải `-x` chậm đi một phần ba tính chung, và có bảng chậm hơn 20 lần ([báo cáo](plans/reports/benchmark-261226-2330-pied-piper-ts-mix-report.md)).
 - **`ts` nén bảng nhanh hơn** (26/12/2026): 20,4 → 30,4 MB/s một luồng trên 12 bảng cảm biến thật, cỡ giữ nguyên ([báo cáo](plans/reports/benchmark-261226-1900-pied-piper-ts-speed-report.md)).
 - **`-x` không còn thua chế độ thường ở `ts`** (26/12/2026): cột dài được thử thêm cách chia đoạn; 12 bảng cảm biến với `-x` nhỏ thêm 0,67% ([báo cáo](plans/reports/benchmark-261226-1700-pied-piper-ts-parts-report.md)).

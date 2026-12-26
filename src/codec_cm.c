@@ -136,7 +136,7 @@ CM_INLINE void heads(say_t *y) {
         uint32_t hd = y->head[k][0];
         int rc = (int)(hd >> 8 & 255);
         y->byte[k] = rc ? (int)(hd & 255) | 256 : 0;    /* 0 never fits */
-        y->seen[k] = k * 256 + (rc > 31 ? 31 : rc) * 8;
+        y->seen[k] = (rc > 31 ? 31 : rc) * 8;
     }
 }
 
@@ -165,7 +165,7 @@ CM_V int ask_v(model_t *m, const say_t *y, int node, int b, int c0, int32_t *x) 
     for (int k = 0; k < NCTX; k++) {
         cm_slot_t v = y->line[k][node];
         s[k] = v; st[k] = cm_slot_st(v); tr[k] = m->trust[v & 255];
-        rs[k] = cm_slot_st(m->run[0][y->seen[k] + b]);
+        rs[k] = cm_slot_st(m->run[k][y->seen[k] + b]);
     }
     for (int k = 2; k <= 7; k++) sure += (s[k] & 255) != 0;
     const __m256i zero = _mm256_setzero_si256();
@@ -200,7 +200,7 @@ CM_V void learn_v(model_t *m, say_t *y, int node, int b, int c0, int bit, int32_
     for (int j = 0; j < 3; j++) v_store(s + 8 * j, v_update(v_load(s + 8 * j), v_load(rate + 8 * j), bit, j ? late : first));
     for (int k = 0; k < NCTX; k++) y->line[k][node] = s[k];
     for (int k = 0; k < NCTX; k++)
-        if (y->byte[k] >> (b + 1) == c0) cm_slot_update(&m->run[0][y->seen[k] + b], bit == (y->byte[k] >> b & 1), 1000);
+        if (y->byte[k] >> (b + 1) == c0) cm_slot_update(&m->run[k][y->seen[k] + b], bit == (y->byte[k] >> b & 1), 1000);
 }
 #endif
 
