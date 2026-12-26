@@ -4,7 +4,6 @@
  * columns, each what the coder of single columns makes of it, or a byte that says
  * otherwise and what ts_grid.c makes of it given the columns to the left. */
 #include "ts_table.h"
-#include "ts_grid.h"
 #include "codec_ts.h"
 #include <pthread.h>
 #include <stdlib.h>
@@ -93,11 +92,26 @@ static tsj_col_t left_of(tsj_from_t *from, int back) {
 }
 
 /* The smaller of a column by itself and with the help of others. `other` has
- * room for one more. */
-static size_t encode_column(const tst_coder_t *by, const double *s, size_t n, tsj_from_t *from,
+ * room for one more. -x is `careful`: it tries everything. */
+static size_t encode_column(const tst_coder_t *by, int careful, const double *s, size_t n, tsj_from_t *from,
                             uint8_t *other, uint8_t *out, size_t room) {
-    size_t len = by->encode(s, n, out, room);
-    size_t with = from && len > 32 ? tsg_encode_joined(s, n, from, other, room) : 0;
+    tsg_column_t *c = tsg_take(s, n);
+    size_t len = 0, with = 0;
+    int sure = 0, use = from && c;
+    /* If others help a good deal, there is no need to see what it is like without. */
+    if (use && !careful && tsg_bits(c) * (double)n > 1024) {
+        with = tsg_write_joined(c, from, other, room - 1, &sure);
+        use = 0;
+        if (with && sure) {
+            out[0] = by->joined;
+            memcpy(out + 1, other, with);
+            len = with + 1;
+            with = 0;
+        }
+    }
+    len = by->encode(s, n, c, len, out, room);
+    if (use && len > 32) with = tsg_write_joined(c, from, other, room - 1, careful ? NULL : &sure);
+    tsg_drop(c);
     if (with && with + 1 < len) {
         out[0] = by->joined;
         memcpy(out + 1, other, with);
@@ -137,7 +151,7 @@ size_t tst_encode_parts(const double *s, size_t n, tsj_from_t *from, uint8_t *ou
     uint8_t *a = malloc(room), *b = malloc(room);
     for (size_t i = 0; a && b && i < n; i += TST_PART) {
         later_t f = {{from ? from->left : 0, left_later}, from, i};
-        size_t len = encode_column(&tst_plain, s + i, n - i < TST_PART ? n - i : TST_PART, from ? &f.from : NULL, b, a, room);
+        size_t len = encode_column(&tst_plain, 1, s + i, n - i < TST_PART ? n - i : TST_PART, from ? &f.from : NULL, b, a, room);
         if (!len || cap < 5 || at > cap - 5 || len > cap - 5 - at) { at = 0; break; }
         at += put_num(out + at, len);
         memcpy(out + at, a, len);
@@ -176,7 +190,7 @@ static void *encode_groups(void *arg) {
         size_t used = 0;
         for (int c = 0; c < k; c++) {
             left_t f = {{first + c, left_of}, j, col, rows, first};
-            size_t len = encode_column(j->by, col + (size_t)c * rows, rows_of(j->n, j->cols, first + c), &f.from, other, buf + used, room);
+            size_t len = encode_column(j->by, j->by->parts != 0, col + (size_t)c * rows, rows_of(j->n, j->cols, first + c), &f.from, other, buf + used, room);
             if (!len) { spoil(j); break; }
             j->len[first + c] = len;
             used += len;
@@ -342,11 +356,13 @@ int tst_columns(const tst_part_t *part, int nparts) {
     int maxp = least / 8 < TST_MAXCOLS ? (int)(least / 8) : TST_MAXCOLS;
 
     double *near = calloc((size_t)maxp + 1, sizeof *near);
+    int64_t *order = malloc((PROBES + (size_t)maxp) * sizeof *order);
+    uint32_t *apart = calloc((size_t)maxp + 1, sizeof *apart);     /* 64 times PROBES at most */
     double *col = malloc(STREAM * sizeof *col);
     size_t room = ts_max_comp_size(STREAM);
     uint8_t *buf = malloc(room);
     int best = 1;
-    if (!near || !col || !buf) goto done;
+    if (!near || !order || !apart || !col || !buf) goto done;
 
     for (int i = 0; i < nparts; i++) {
         /* in runs: every column has to be met, whatever their number */
@@ -355,18 +371,19 @@ int tst_columns(const tst_part_t *part, int nparts) {
         if (len * runs > of) { runs = 1; len = of < want ? of : want; }
         for (size_t r = 0; r < runs; r++) {
             size_t from = (size_t)maxp + (runs > 1 ? (of - len) / (runs - 1) * r : 0);
-            for (size_t t = from; t < from + len; t++) {
-                int64_t v = order_of(part[i].s[t]);
+            for (size_t t = 0; t < len + (size_t)maxp; t++) order[t] = order_of(part[i].s[from - (size_t)maxp + t]);
+            for (size_t t = (size_t)maxp; t < len + (size_t)maxp; t++) {
+                const uint64_t v = (uint64_t)order[t];
                 for (int p = 1; p <= maxp; p++) {
-                    uint64_t d = (uint64_t)v - (uint64_t)order_of(part[i].s[t - (size_t)p]);
-                    if (d >> 63) d = 0 - d;
-                    near[p] += d ? 64 - __builtin_clzll(d) : 0;
+                    uint64_t d = v - (uint64_t)order[t - (size_t)p], sign = 0 - (d >> 63);
+                    d = (d ^ sign) - sign;
+                    apart[p] += d ? 64 - (uint32_t)__builtin_clzll(d) : 0;
                 }
             }
             near[0] += (double)len;
         }
     }
-    for (int p = 1; p <= maxp; p++) near[p] /= near[0];
+    for (int p = 1; p <= maxp; p++) near[p] = apart[p] / near[0];
 
     /* the smallest distance within so much of the least, for several so much */
     static const double slack[NCAND] = {0, 0.1, 0.3, 0.8, 2, 4};
@@ -390,6 +407,6 @@ int tst_columns(const tst_part_t *part, int nparts) {
         if (b < bits * (again ? 0.98 : 0.995)) { bits = b; best = cand[c]; }
     }
 done:
-    free(near); free(col); free(buf);
+    free(near); free(order); free(apart); free(col); free(buf);
     return best;
 }

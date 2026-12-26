@@ -29,7 +29,8 @@ static void offer(race_t *r, int method, size_t len) {
 
 /* One column of a table goes through here again, by itself: 0 columns. */
 static size_t col_room(size_t n) { return bm_max_size(n * 8); }
-static size_t col_encode(const double *s, size_t n, uint8_t *out, size_t cap) {
+static size_t col_encode(const double *s, size_t n, tsg_column_t *c, size_t len, uint8_t *out, size_t cap) {
+    (void)c; (void)len;
     return bm_encode(CODEC_TS, (const uint8_t *)s, n * 8, NULL, NULL, 0, out, cap, 1);
 }
 static int col_decode(const uint8_t *in, size_t inlen, double *out, size_t n) {

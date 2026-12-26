@@ -310,21 +310,25 @@ size_t ts_encode_v1(const double *samples, size_t n, uint8_t *out, size_t cap) {
     return comp + 1;
 }
 
-/* What v1 would come to is guessed from two short stretches; only when that is
+/* What v1 would come to is guessed from a short stretch or two; only when that is
  * close does it get to try the whole block. */
 #define GUESS 1024
 
-size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) {
-    size_t len = n ? tsg_encode(samples, n, out, cap) : 0, old = 0;
+static size_t encode_column(const double *samples, size_t n, tsg_column_t *c, size_t len, uint8_t *out, size_t cap) {
+    size_t old = 0;
+    if (!len) len = c ? tsg_write(c, out, cap) : tsg_encode(samples, n, out, cap);
     if (len && len < 32) return len;
     size_t room = ts_max_comp_size(n);
     uint8_t *b = malloc(room);
     if (!b) return len;
     int try_v1 = !len || n <= 4096;
     if (!try_v1) {
-        size_t part = ts_encode_v1(samples + n / 4, GUESS, b, room);
-        part += ts_encode_v1(samples + n / 4 * 3 - GUESS, GUESS, b, room);
-        try_v1 = (double)part * (double)n / (2 * GUESS) < 1.1 * (double)len;
+        const double close = 1.1 * (double)len / (double)n * GUESS;
+        double part = (double)ts_encode_v1(samples + n / 4, GUESS, b, room);
+        if (part < 1.3 * close) {                      /* a second opinion */
+            part += (double)ts_encode_v1(samples + n / 4 * 3 - GUESS, GUESS, b, room);
+            try_v1 = part < 2 * close;
+        }
     }
     if (try_v1) old = ts_encode_v1(samples, n, b, room);
     if (old && old <= cap && (!len || old < len)) { memcpy(out, b, old); len = old; }
@@ -332,11 +336,15 @@ size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) 
     return len;
 }
 
+size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) {
+    return encode_column(samples, n, NULL, 0, out, cap);
+}
+
 /* A table: each column is what the function above makes of it. */
 #define TS_TABLE 4                       /* 0 raw, 1 v1, 2 and 3 in ts_grid.h */
 #define TS_JOINED 5                      /* only in a table */
 static size_t room_for(size_t n) { return ts_max_comp_size(n); }
-const tst_coder_t tst_plain = {room_for, ts_encode_f64, ts_decode_f64, TS_TABLE, TS_JOINED, 0};
+const tst_coder_t tst_plain = {room_for, encode_column, ts_decode_f64, TS_TABLE, TS_JOINED, 0};
 
 size_t ts_encode_rows(const double *samples, size_t n, int cols, uint8_t *out, size_t cap, int threads) {
     size_t len = 0;

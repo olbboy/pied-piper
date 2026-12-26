@@ -8,7 +8,7 @@
 #ifndef PP_TS_TABLE_H
 #define PP_TS_TABLE_H
 
-#include "ts_join.h"
+#include "ts_grid.h"
 #include <stdint.h>
 #include <stddef.h>
 
@@ -19,13 +19,15 @@
 typedef struct { const double *s; size_t n; } tst_part_t;
 int tst_columns(const tst_part_t *part, int nparts);
 
-/* What codes one column. `table` is the first byte its payloads have when they
- * are tables themselves, which a column may not be, and `joined` one they never
- * have: it marks a column coded with the help of others. So is `parts`, for one
- * that tst_encode_parts() made; 0 if that is not to be tried. */
+/* What codes one column: c is what tsg_take() says of it, and `out` may hold it
+ * already, in len bytes, to be replaced if there is something smaller. `table` is
+ * the first byte its payloads have when they are tables themselves, which a
+ * column may not be, and `joined` one they never have: it marks a column coded
+ * with the help of others. So is `parts`, for one that tst_encode_parts() made;
+ * 0 if that is not to be tried. */
 typedef struct {
     size_t (*room)(size_t n);
-    size_t (*encode)(const double *s, size_t n, uint8_t *out, size_t cap);
+    size_t (*encode)(const double *s, size_t n, tsg_column_t *c, size_t len, uint8_t *out, size_t cap);
     int    (*decode)(const uint8_t *in, size_t inlen, double *out, size_t n);
     uint8_t table, joined, parts;
 } tst_coder_t;

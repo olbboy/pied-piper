@@ -708,6 +708,15 @@ static int by_count(const void *a, const void *b) {
     return x->n != y->n ? (x->n < y->n) - (x->n > y->n) : (x->v > y->v) - (x->v < y->v);
 }
 
+/* Sorts those that were met more than twice, and puts them first: nobody asks for
+ * the order of the others. Returns how many they are. */
+static size_t most_often(count_t *c, size_t m) {
+    size_t k = 0;
+    for (size_t i = 0; i < m; i++) if (c[i].n > 2) { count_t t = c[k]; c[k++] = c[i]; c[i] = t; }
+    qsort(c, k, sizeof *c, by_count);
+    return k;
+}
+
 /* Would a list pay, going by the sample? */
 static int want_list(search_t *S, size_t n) {
     const grid_t *g = &S->best;
@@ -731,8 +740,8 @@ static int want_list(search_t *S, size_t n) {
     size_t in = 0, left = 0, often = 0;
     for (size_t i = 0; i < m; i++) if (c[i].n > 2) often += c[i].n;
     if (often * 10 < k) { free(c); return 0; }
-    qsort(c, m, sizeof *c, by_count);
-    for (; in < m && in < NLIST && c[in].n > 2; in++) bits += c[in].n * log2((double)k / c[in].n);
+    const size_t top = most_often(c, m);
+    for (; in < top && in < NLIST; in++) bits += c[in].n * log2((double)k / c[in].n);
     for (size_t i = in; i < m; i++) for (uint32_t j = 0; j < c[i].n; j++) S->t[left++] = c[i].v;
     if (left) bits += (double)left * (log2((double)k / (double)left) + cost(S->t, left));
     bits = bits / (double)k + (double)in * 40 / (double)n;
@@ -764,9 +773,9 @@ static void make_list(list_t *l, const grid_t *g, const uint8_t *hole, const int
         }
         c[h].n++;
     }
-    qsort(c, SIZE, sizeof *c, by_count);
+    const size_t top = most_often(c, SIZE);
     int64_t v[NLIST];
-    for (size_t i = 0; l->n < NLIST && c[i].n > 2; i++) if (c[i].v) v[l->n++] = c[i].v;
+    for (size_t i = 0; l->n < NLIST && i < top; i++) if (c[i].v) v[l->n++] = c[i].v;
     free(c);
     qsort(v, (size_t)l->n, sizeof *v, by_int);
     for (int i = 0; i < l->n; i++) l->val[i + 1] = v[i];
@@ -838,12 +847,15 @@ static int get_same(const uint8_t *in, size_t inlen, double *out, size_t n) {
 }
 
 /* A column taken apart. */
-typedef struct {
+typedef struct tsg_column {
+    const double *s;
     search_t *S;
     int64_t *nn, *cc, *uu;
     uint8_t *hole;
     grid_t g;
     size_t n;
+    list_t l;                                    /* empty until list_of() */
+    int listed;
 } column_t;
 
 static void column_free(column_t *c) { free(c->S); free(c->nn); free(c->hole); }
@@ -853,7 +865,7 @@ static int column_take(column_t *c, const double *s, size_t n) {
     int64_t *nn = c->nn = malloc(3 * n * sizeof *nn);
     uint8_t *hole = c->hole = malloc(n);
     if (!S || !nn || !hole) return -1;
-    c->cc = nn + n; c->uu = nn + 2 * n; c->n = n;
+    c->cc = nn + n; c->uu = nn + 2 * n; c->n = n; c->s = s;
 
     /* a sample, in runs. Holes are left out of it where they are most. */
     size_t fin = 0;
@@ -940,18 +952,36 @@ static int all_same(const double *s, size_t n) {
     return 1;
 }
 
+column_t *tsg_take(const double *s, size_t n) {
+    if (n == 0 || all_same(s, n)) return NULL;
+    column_t *c = calloc(1, sizeof *c);
+    if (c && column_take(c, s, n)) { tsg_drop(c); c = NULL; }
+    return c;
+}
+void tsg_drop(column_t *c) {
+    if (!c) return;
+    column_free(c);
+    free(c);
+}
+
+double tsg_bits(const column_t *c) { return c->S->bits; }
+
+static const list_t *list_of(column_t *c) {
+    if (!c->listed && c->S->k && want_list(c->S, c->n)) make_list(&c->l, &c->g, c->hole, c->nn, c->n);
+    c->listed = 1;
+    return &c->l;
+}
+
+size_t tsg_write(column_t *c, uint8_t *out, size_t cap) {
+    return column_write(c, c->s, list_of(c), NULL, NULL, out, cap);
+}
+
 size_t tsg_encode(const double *s, size_t n, uint8_t *out, size_t cap) {
     if (n == 0) return 0;
     if (all_same(s, n)) return put_same(s[0], out, cap);
-    column_t c;
-    list_t l;
-    size_t r = 0;
-    memset(&l, 0, sizeof l);
-    if (!column_take(&c, s, n)) {
-        if (c.S->k && want_list(c.S, n)) make_list(&l, &c.g, c.hole, c.nn, n);
-        r = column_write(&c, s, &l, NULL, NULL, out, cap);
-    }
-    column_free(&c);
+    column_t *c = tsg_take(s, n);
+    size_t r = c ? tsg_write(c, out, cap) : 0;
+    tsg_drop(c);
     return r;
 }
 
@@ -983,10 +1013,11 @@ static double misses(const column_t *c, const double *s, const tsj_rule_t *r, in
     return k ? cost(miss, c->n) : 0;
 }
 
-/* How strongly to lean, by coding a stretch from the middle. 0: not at all. */
-static int lean_by(const column_t *c, const double *s, const list_t *l, const tsj_rule_t *r) {
+/* How strongly to lean, by coding a stretch from the middle, and the part of it
+ * that saves. 0: not at all. */
+static int lean_by(const column_t *c, const double *s, const list_t *l, const tsj_rule_t *r, double *saves) {
     enum { STRETCH = 8192 };
-    size_t n = c->n < STRETCH ? c->n : STRETCH, from = (c->n - n) / 2, best = 0;
+    size_t n = c->n < STRETCH ? c->n : STRETCH, from = (c->n - n) / 2, best = 0, plain = 0;
     int16_t *lean = malloc((n + 1) * sizeof *lean);
     tsj_rule_t t = *r;
     int by = 0;
@@ -1000,66 +1031,69 @@ static int lean_by(const column_t *c, const double *s, const list_t *l, const ts
         t.lean = lean; t.known = r->known ? r->known + from : NULL;
         if (code_all(&k, 1, &c->g, l, &t, NULL, s + from, c->hole + from, c->nn + from, c->cc + from, c->uu + from, n)) break;
         size_t len = k.pos + k.lpos;
+        if (!a) plain = len;
         if (!a || len + len / 512 + 4 < best) { best = len; by = a; }
     }
+    *saves = plain ? 1 - (double)best / (double)plain : 0;
     free(k.low); free(lean);
     return by;
 }
 
-size_t tsg_encode_joined(const double *s, size_t n, tsj_from_t *from, uint8_t *out, size_t cap) {
-    if (n < 128 || all_same(s, n)) return 0;
-    column_t c;
-    list_t l;
+size_t tsg_write_joined(column_t *c, tsj_from_t *from, uint8_t *out, size_t cap, int *sure) {
+    const double *const s = c->s;
+    const size_t n = c->n;
+    if (sure) *sure = 0;
+    if (n < 128) return 0;
+    static const list_t none;
+    const list_t *l = &none;
     tsj_rule_t r, t;
     tsj_head_t head, h;
     size_t len = 0, at;
-    int64_t *miss = malloc(3 * n * sizeof *miss), *own = miss + n, *usual = own + n;
-    memset(&l, 0, sizeof l); memset(&r, 0, sizeof r);
+    int64_t *miss = malloc(4 * n * sizeof *miss), *other = miss + n, *own = other + n, *usual = own + n;
+    if (!miss) return 0;
+    memset(&r, 0, sizeof r);
     head.len = 0;
-    if (column_take(&c, s, n) || !miss) goto done;
 
-    tsj_job_t j = {s, c.nn, usual, c.hole, n, c.g.form == F_BITS, 0};
+    tsj_job_t j = {.s = s, .own = c->nn, .usual = usual, .hole = c->hole, .n = n, .bits = c->g.form == F_BITS, .rows = sure ? 2048 : 4096, .npair = -1};
     if (j.bits) {
         double top = 0;
         int e;
-        for (size_t i = 0; i < n; i++) if (!c.hole[i] && fabs(s[i]) > top) top = fabs(s[i]);
+        for (size_t i = 0; i < n; i++) if (!c->hole[i] && fabs(s[i]) > top) top = fabs(s[i]);
         frexp(top, &e);
         j.scale = 46 - e;
         if (j.scale > 1000) j.scale = 1000;
         int64_t held = 0;
-        for (size_t i = 0; i < n; i++) own[i] = held = c.hole[i] ? held : tsj_fixed(s[i], ldexp(1, j.scale), TSJ_WIDE, held);
+        for (size_t i = 0; i < n; i++) own[i] = held = c->hole[i] ? held : tsj_fixed(s[i], ldexp(1, j.scale), TSJ_WIDE, held);
         j.own = own;
     }
-    double was = misses(&c, s, NULL, usual), best = was;
-    memcpy(miss, usual, n * sizeof *miss);
+    const int64_t *left = usual;                       /* to be coded, as it stands */
+    double was = misses(c, s, NULL, usual), best = was;
     for (int kind = TSJ_SUM; kind <= TSJ_SAME; kind++) {
-        if (kind == TSJ_SAME && (c.g.mul != 1 || c.g.shift || c.g.add)) break;
+        if (kind == TSJ_SAME && (c->g.mul != 1 || c->g.shift || c->g.add)) break;
         if (!(kind == TSJ_SUM ? tsj_find_sum(&j, from, &h) : tsj_find_same(&j, from, &h))) continue;
         at = 0;
         if (tsj_load(&t, h.b, h.len, &at, j.bits, from, n)) continue;
-        int64_t *m = malloc(n * sizeof *m);
-        double b = m ? misses(&c, s, &t, m) + 8.0 * (double)h.len / (double)n : 1e9;
+        double b = misses(c, s, &t, other) + 8.0 * (double)h.len / (double)n;
         if (b < best - was * 0.002) {                  /* or it is not worth the time */
             best = b;
             tsj_free(&r); r = t; head = h;
-            memcpy(miss, m, n * sizeof *m);
+            int64_t *m = miss; miss = other; other = m; left = miss;
         } else tsj_free(&t);
-        free(m);
     }
-    if (r.kind == TSJ_USUAL && c.S->k && want_list(c.S, n)) make_list(&l, &c.g, c.hole, c.nn, n);
-    if (tsj_find_lean(&j, miss, from, &head, &h)) {
-        at = 0;
-        if (!tsj_load(&t, h.b, h.len, &at, j.bits, from, n)) {
-            int by = lean_by(&c, s, &l, &t);
-            tsj_free(&t);
-            h.b[1] = (uint8_t)by; at = 0;
-            if (by && !tsj_load(&t, h.b, h.len, &at, j.bits, from, n)) { tsj_free(&r); r = t; head = h; }
-        }
+    /* The estimate says more than 2% only of columns that do gain by it, but it
+     * knows nothing of lists. */
+    if (r.kind == TSJ_USUAL) l = list_of(c);
+    else if (sure) *sure = best < was * 0.97 && !list_of(c)->n;
+    if (tsj_find_lean(&j, left, from, &head, &h) && !tsj_add_lean(&r, &h, from, n)) {
+        double saves;
+        int by = lean_by(c, s, l, &r, &saves);
+        tsj_weigh_lean(&r, by, n);
+        if (sure && r.kind == TSJ_USUAL) *sure = saves > 0.02;
+        if (by) { h.b[1] = (uint8_t)by; head = h; }
     }
-    if (head.len) len = column_write(&c, s, &l, &r, &head, out, cap);
-done:
+    if (head.len) len = column_write(c, s, l, &r, &head, out, cap);
     tsj_free(&r);
-    column_free(&c); free(miss);
+    free(miss < other ? miss : other);
     return len;
 }
 
