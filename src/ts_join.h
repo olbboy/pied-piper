@@ -21,12 +21,21 @@ typedef struct { const double *v; size_t step; } tsj_col_t;
  * read after wait(from, back, rows), or never if that is not 0; and who waits for
  * this column wants to be told, every TSJ_PACE numbers, how many there are. */
 #define TSJ_PACE 4096
+typedef struct tsj_seen tsj_seen_t;
 typedef struct tsj_from {
     int left;
     tsj_col_t (*get)(struct tsj_from *from, int back);
     int  (*wait)(struct tsj_from *from, int back, size_t rows);
     void (*tell)(struct tsj_from *from, size_t rows);
+    const tsj_seen_t *(*seen)(struct tsj_from *from, int back, size_t n);
 } tsj_from_t;
+
+/* What an encoder wants to know of a column to the left does not depend on who
+ * asks. A table may keep it, for as long as there are columns less than TSJ_NEAR
+ * away to come; seen() is NULL, or gives NULL, where it does not. */
+#define TSJ_NEAR 64
+tsj_seen_t *tsj_look(tsj_col_t c, size_t n);
+void tsj_forget(tsj_seen_t *s);
 
 /* What is known of each number before it is read. */
 #define TSJ_LAGS 16
@@ -69,12 +78,14 @@ typedef struct {
     int bits, scale;                /* bits: own is s times 2^scale, rounded */
     int npair;                      /* pairs of columns that fit, once looked for; -1 before */
     tsj_pair_t pair[TSJ_NPAIR];
+    tsj_seen_t *mine[TSJ_NEAR + 1]; /* what nobody else keeps */
 } tsj_job_t;
+void tsj_done(tsj_job_t *j);
 int tsj_find_sum(tsj_job_t *j, tsj_from_t *from, tsj_head_t *h);
 int tsj_find_same(tsj_job_t *j, tsj_from_t *from, tsj_head_t *h);
 /* Puts "lean on these" before a head, which may be empty; `miss` is what is left
  * to be coded. The strength is the byte at 1. */
-int tsj_find_lean(const tsj_job_t *j, const int64_t *miss, tsj_from_t *from, const tsj_head_t *was, tsj_head_t *h);
+int tsj_find_lean(tsj_job_t *j, const int64_t *miss, tsj_from_t *from, const tsj_head_t *was, tsj_head_t *h);
 
 /* Whole numbers for a column of bare doubles: v times `by`, or what was there. */
 static inline int64_t tsj_fixed(double v, double by, double most, int64_t held) {

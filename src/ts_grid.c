@@ -21,6 +21,7 @@
  * With -x, n may be coded by ts_mix.c instead. Then its header comes before that
  * of ts_join.c, there is no list, and what it makes of n is a third stream. */
 #include "ts_grid.h"
+#include "cm.h"
 #include "ts_mix.h"
 #include <math.h>
 #include <stdlib.h>
@@ -147,11 +148,12 @@ FORCE uint32_t take32(const uint8_t *p, size_t *pos, size_t cap) {
 }
 
 FORCE int code_bit(coder_t *k, const int enc, prob_t *p, int bit) {
-    uint64_t s = (k->range >> PBITS) * prob(p);
+    const uint64_t r = k->range >> PBITS, chance = prob(p), s = r * chance;
     if (!enc) bit = k->base >= s;
     uint64_t m = 0 - (uint64_t)bit;              /* no branch: it is a coin toss */
-    k->range = s + ((k->range - 2 * s) & m);
     if (enc) {
+        /* s, or the range less s: put so that one bit waits less for the other */
+        k->range = r * ((chance ^ m) + (m & 65537)) + (k->range & 65535 & m);
         k->base += s & m;
         if (k->base < (s & m)) for (size_t i = k->pos; i && ++k->buf[--i] == 0;) ;
         if (k->range >> 32 == 0) {
@@ -160,6 +162,7 @@ FORCE int code_bit(coder_t *k, const int enc, prob_t *p, int bit) {
             k->base <<= 32; k->range <<= 32;
         }
     } else {
+        k->range = s + ((k->range - 2 * s) & m);
         k->base -= s & m;
         if (k->range >> 32 == 0) { k->base = k->base << 32 | take32(k->buf, &k->pos, k->cap); k->range <<= 32; }
     }
@@ -339,9 +342,39 @@ static size_t go_on(tsj_from_t *from, tsj_rule_t *r, tsm_t *mix, size_t i, size_
     return (r && tsj_more(r, n)) || (mix && tsm_more(mix, n)) ? 0 : n;
 }
 
-/* Both directions. s, hole, nn, cc and uu are read when encoding. r is NULL, and
- * the compiler sees that, or a rule that involves other columns. So with mix,
- * which codes n if there is one. */
+/* What holes held of late: they are mostly the same NaN. */
+typedef struct { uint64_t odd[8]; unsigned last, next; int hist; } holes_t;
+#define HOLES {{0x7FF8000000000000u, 0xFFF8000000000000u, 0x7FF0000000000000u, 0xFFF0000000000000u}, 0, 4, 0}
+
+/* Is there a hole, and what is in it? */
+FORCE int code_hole(coder_t *k, const int enc, model_t *m, holes_t *h, int none, double *v) {
+    none = code_bit(k, enc, &m->hole[h->hist], none);
+    h->hist = (h->hist << 1 | none) & 7;
+    if (!none) return 0;
+    uint64_t u = 0;
+    unsigned j = h->last;
+    if (enc) {
+        memcpy(&u, v, 8);
+        if (h->odd[j] != u) for (j = 0; j < 8 && h->odd[j] != u; j++) ;
+    }
+    if (code_bit(k, enc, &m->again[0], j != h->last)) {
+        unsigned c = 1;
+        if (code_bit(k, enc, &m->again[1], j == 8)) {
+            j = h->next++ & 7;
+            h->odd[j] = code_low(k, enc, u, 64);
+        } else {
+            for (int b = 2; b >= 0; b--) c = c << 1 | (unsigned)code_bit(k, enc, &m->which[c], (int)(j >> b & 1));
+            j = c & 7;
+        }
+    }
+    h->last = j;
+    if (!enc) memcpy(v, &h->odd[j], 8);
+    return 1;
+}
+
+/* Both directions, and with mix, which codes n if there is one. s, hole, nn, cc
+ * and uu are read when encoding. r is NULL, and the compiler sees that, or a rule
+ * that involves other columns. An encoder without mix has write_misses(). */
 FORCE int code_all(coder_t *const kp, const int enc, const grid_t *g, const list_t *l, tsj_rule_t *r, tsm_t *mix, tsj_from_t *from, double *out,
                    const double *s, const uint8_t *hole, const int64_t *nn, const int64_t *cc,
                    const int64_t *uu, size_t n) {
@@ -351,36 +384,15 @@ FORCE int code_all(coder_t *const kp, const int enc, const grid_t *g, const list
     int64_t past[PAST] = {0};
     const unsigned stride = (unsigned)g->stride;
     unsigned at = 0;
-    /* what holes held of late: they are mostly the same NaN */
-    uint64_t odd[8] = {0x7FF8000000000000u, 0xFFF8000000000000u, 0x7FF0000000000000u, 0xFFF0000000000000u};
-    unsigned last = 0, next = 4;
-    int hist = 0;
+    holes_t holes = HOLES;
     own_t own;
     if (r) memset(&own, 0, sizeof own);
     for (size_t i = 0, stop = enc ? n : 0; i < n; i++) {
         if (!enc && i == stop && !(stop = go_on(from, r, mix, i, n))) { k->bad = 1; break; }
         if (g->uses & H_HOLES) {
-            int none = code_bit(k, enc, &m->hole[hist], enc && hole[i]);
-            hist = (hist << 1 | none) & 7;
-            if (none) {
-                uint64_t u = 0;
-                unsigned j = last;
-                if (enc) {
-                    memcpy(&u, &s[i], 8);
-                    if (odd[j] != u) for (j = 0; j < 8 && odd[j] != u; j++) ;
-                }
-                if (code_bit(k, enc, &m->again[0], j != last)) {
-                    unsigned c = 1;
-                    if (code_bit(k, enc, &m->again[1], j == 8)) {
-                        j = next++ & 7;
-                        odd[j] = code_low(k, enc, u, 64);
-                    } else {
-                        for (int b = 2; b >= 0; b--) c = c << 1 | (unsigned)code_bit(k, enc, &m->which[c], (int)(j >> b & 1));
-                        j = c & 7;
-                    }
-                }
-                last = j;
-                if (!enc) memcpy(&out[i], &odd[j], 8);
+            double v = enc ? s[i] : 0;
+            if (code_hole(k, enc, m, &holes, enc && hole[i], &v)) {
+                if (!enc) out[i] = v;
                 /* a hole keeps its place in a row of several columns */
                 if (stride > 1) { past[at & (PAST - 1)] = past[(at - stride) & (PAST - 1)]; at++; }
                 if (mix) tsm_hole(mix);
@@ -412,6 +424,31 @@ FORCE int code_all(coder_t *const kp, const int enc, const grid_t *g, const list
     return k->bad ? -1 : 0;
 }
 
+/* The encoder's side of it, once it is known what the guesses miss by. */
+FORCE void write_row(coder_t *k, const int uses, model_t *m, holes_t *holes, const list_t *l, const double *s, const uint8_t *hole,
+                     int64_t miss, int lean, const int64_t *cc, const int64_t *uu, size_t i) {
+    if (uses & H_HOLES) {
+        double v = s[i];
+        if (code_hole(k, 1, m, holes, hole[i], &v)) return;
+    }
+    code_int(k, 1, m, &m->n, l, lean, miss);
+    if (uses & H_C) code_int(k, 1, m, &m->c, NULL, 0, cc[i]);
+    if (uses & H_U) code_int(k, 1, m, &m->u, NULL, 0, uu[i]);
+}
+CM_BITS static int write_misses(coder_t *const kp, int uses, const list_t *l, const int16_t *lean, const int64_t *miss,
+                        const double *s, const uint8_t *hole, const int64_t *cc, const int64_t *uu, size_t n) {
+    model_t *m = model_new();
+    if (!m) return -1;
+    coder_t kk = *kp, *const k = &kk;
+    holes_t holes = HOLES;
+    if (uses || l->n) for (size_t i = 0; i < n; i++) write_row(k, uses, m, &holes, l->n ? l : NULL, s, hole, miss[i], lean ? lean[i] : 0, cc, uu, i);
+    else if (lean) for (size_t i = 0; i < n; i++) write_row(k, 0, m, &holes, NULL, s, hole, miss[i], lean[i], cc, uu, i);
+    else for (size_t i = 0; i < n; i++) write_row(k, 0, m, &holes, NULL, s, hole, miss[i], 0, cc, uu, i);
+    free(m);
+    *kp = kk;
+    return k->bad ? -1 : 0;
+}
+
 /* ---------------- finding the grid (encoder only) ---------------- */
 
 static const double P10[17] = {1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10,
@@ -420,14 +457,32 @@ static const double P10[17] = {1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1
 #define RUN    512
 #define REACH  4.0e15                            /* q stays exact as a double */
 
+CM_HOT static void lengths(uint32_t h[4][65], const int64_t *r, size_t n) {
+    enum { MANY = 256 };
+    uint32_t z[MANY], len[MANY];
+    union { float f[MANY]; uint32_t u[MANY]; } as;
+    size_t i = 0;                                /* four counts, as neighbours are often alike */
+    for (; i + MANY <= n; i += MANY) {
+        uint64_t top = 0;
+        for (int k = 0; k < MANY; k++) { uint64_t v = zig(r[i + (size_t)k]); z[k] = (uint32_t)v; top |= v; }
+        if (top >> 31) { for (int k = 0; k < MANY; k++) h[k & 3][bits_of(zig(r[i + (size_t)k]))]++; continue; }
+        /* the length is in the exponent; without the second bit nothing is rounded up */
+        for (int k = 0; k < MANY; k++) as.f[k] = (float)(int32_t)(z[k] & ~(z[k] >> 1));
+        for (int k = 0; k < MANY; k++) { int e = (int)(as.u[k] >> 23) - 126; len[k] = (uint32_t)(e > 0 ? e : 0); }
+        for (int k = 0; k < MANY; k += 4) { h[0][len[k]]++; h[1][len[k + 1]]++; h[2][len[k + 2]]++; h[3][len[k + 3]]++; }
+    }
+    for (; i < n; i++) h[0][bits_of(zig(r[i]))]++;
+}
 /* Roughly what a list of numbers costs, in bits each: the entropy of their
  * lengths and the bits after the first. */
 static double cost(const int64_t *r, size_t n) {
-    uint32_t h[65] = {0};
+    uint32_t h[4][65] = {{0}};
     double bits = 0;
-    for (size_t i = 0; i < n; i++) h[bits_of(zig(r[i]))]++;
-    for (int b = 0; b < 65; b++)
-        if (h[b]) bits += h[b] * (log2((double)n / h[b]) + (b > 1 ? b - 1 : 0));
+    lengths(h, r, n);
+    for (int b = 0; b < 65; b++) {
+        uint32_t c = h[0][b] + h[1][b] + h[2][b] + h[3][b];
+        if (c) bits += c * (log2((double)n / c) + (b > 1 ? b - 1 : 0));
+    }
     return n ? bits / (double)n : 0;
 }
 
@@ -439,15 +494,13 @@ static int by_int(const void *a, const void *b) {
 /* Radix sort of at most SAMPLE numbers, a byte at a time. */
 static void sort_int(int64_t *a, size_t n) {
     uint64_t other[SAMPLE], *x = (uint64_t *)a, *y = other;
-    uint32_t h[8][256] = {{0}};
-    for (size_t i = 0; i < n; i++) {
-        x[i] ^= 0x8000000000000000u;
-        for (int b = 0; b < 8; b++) h[b][x[i] >> (8 * b) & 255]++;
-    }
+    uint64_t differ = 0;
+    for (size_t i = 0; i < n; i++) { x[i] ^= 0x8000000000000000u; differ |= x[i] ^ x[0]; }
     for (int b = 0; b < 8; b++) {
-        if (!n || h[b][x[0] >> (8 * b) & 255] == n) continue;
-        uint32_t at[256], sum = 0;
-        for (int j = 0; j < 256; j++) { at[j] = sum; sum += h[b][j]; }
+        if (!(differ >> (8 * b) & 255)) continue;
+        uint32_t at[256], h[256] = {0}, sum = 0;
+        for (size_t i = 0; i < n; i++) h[x[i] >> (8 * b) & 255]++;
+        for (int j = 0; j < 256; j++) { at[j] = sum; sum += h[j]; }
         for (size_t i = 0; i < n; i++) y[at[x[i] >> (8 * b) & 255]++] = x[i];
         uint64_t *t = x; x = y; y = t;
     }
@@ -468,14 +521,31 @@ typedef struct {
     int64_t q[SAMPLE], n[SAMPLE], c[SAMPLE], u[SAMPLE], t[SAMPLE];
     grid_t best;
     double bits;
-    int tries;
+    int tries, all;                              /* all: every one fits */
 } search_t;
+
+/* What the usual guess misses by for numbers i to n, none of them a hole and
+ * with three before each. */
+CM_HOT static void miss_all(int64_t *miss, const int64_t *v, int pred, int64_t zero, size_t st, size_t i, size_t n) {
+#define EACH(P) case P: for (; i < n; i++) miss[i] = sub(v[i], guess(P, zero, v[i - st], v[i - 2 * st], v[i - 3 * st])); break
+    switch (pred) {
+    EACH(P_ZERO); EACH(P_LINE); EACH(P_MEAN); EACH(P_HALF); EACH(P_QUAD); EACH(P_STEP); EACH(P_BACK);
+    default: for (; i < n; i++) miss[i] = sub(v[i], v[i - st]);
+    }
+#undef EACH
+}
 
 /* The best prediction for a sample of n, and what it costs. */
 static double pred_cost(search_t *S, int p, size_t s, int64_t zero) {
     size_t k = 0;
     for (size_t a = 0; a < S->m; a += S->run) {
         size_t end = a + S->run < S->m ? a + S->run : S->m;
+        if (a + 3 * s >= end) continue;
+        if (S->all) {
+            miss_all(S->t + k - 3 * s, S->n + a, p, zero, s, 3 * s, end - a);
+            k += end - a - 3 * s;
+            continue;
+        }
         for (size_t i = a + 3 * s; i < end; i++)
             if (S->fit[i]) S->t[k++] = sub(S->n[i], guess(p, zero, S->n[i - s], S->n[i - 2 * s], S->n[i - 3 * s]));
     }
@@ -487,8 +557,22 @@ static int64_t middle(int64_t *t, size_t k) {
     if (!k) return 0;
     size_t step = k / 255 + 1, m = 0;
     for (size_t i = 0; i < k; i += step) t[m++] = t[i];
-    sort_int(t, m);
-    return t[m / 2];
+    const size_t want = m / 2;
+    for (size_t lo = 0, hi = m - 1; lo < hi; ) {     /* only the part that has it */
+        int64_t p = t[(lo + hi) / 2];
+        size_t i = lo, j = hi;
+        while (i <= j) {
+            while (t[i] < p) i++;
+            while (t[j] > p) j--;
+            if (i > j) break;
+            int64_t x = t[i]; t[i++] = t[j]; t[j] = x;
+            if (!j--) break;
+        }
+        if (want <= j && j < m) hi = j;
+        else if (want >= i) lo = i;
+        else break;
+    }
+    return t[want];
 }
 
 static double best_pred(search_t *S, grid_t *g) {
@@ -524,7 +608,7 @@ static double best_pred(search_t *S, grid_t *g) {
  * neighbours; it is then made exact by looking at more and more of the numbers,
  * leaving out those that are far off. Returns how good the grid is: the bits it
  * takes off a number, or less than 0. */
-static double fit_grid(const double *u, size_t m, double b, double noise, double *step, double *phase) {
+CM_HOT static double fit_grid(const double *u, size_t m, double b, double noise, double *step, double *phase) {
     size_t mid = m / 2;
     double a = 0, x0 = u[mid];
     for (size_t w = 4;; w = w * 3 / 2 + 1) {
@@ -561,7 +645,7 @@ static double fit_grid(const double *u, size_t m, double b, double noise, double
     return in * log2(b / noise) - log2(e + 0.02) - (1 - in) * 20;
 }
 
-static int find_grid(search_t *S, const double *x, double noise, double *step, double *phase) {
+CM_HOT static int find_grid(search_t *S, const double *x, double noise, double *step, double *phase) {
     double *tmp = S->work, *d = S->work + SAMPLE, gain = 0;
     memcpy(tmp, x, S->k * sizeof *x);
     sort_double(tmp, S->k);
@@ -608,7 +692,7 @@ static inline int take_apart(const grid_t *g, double inv, double v, int64_t *n, 
 }
 static double inverse(const grid_t *g) { return (double)((uint64_t)1 << g->shift) / (double)g->mul; }
 
-static void try_grid(search_t *S, grid_t *g) {
+CM_HOT static void try_grid(search_t *S, grid_t *g) {
     double inv = inverse(g);
     g->uses = 0;
     size_t k = 0;
@@ -619,10 +703,14 @@ static void try_grid(search_t *S, grid_t *g) {
         else S->n[i] = i ? S->n[i - 1] : 0;
     }
     if (!k) return;
-    double bits = best_pred(S, g) + (g->form == F_BITS ? 0.1 : 0);
+    S->all = k == S->m;
+    double bits = 0;
+    if (g->form == F_BITS) bits += 0.1;
     bits += (double)(S->k - k) * 64 / (double)k;
     if (g->uses & H_C) bits += cost(S->c, k);
     if (g->uses & H_U) bits += cost(S->u, k);
+    if (bits >= S->bits) { S->tries++; return; }     /* whatever the guess */
+    bits += best_pred(S, g);
     if (bits < S->bits) { S->bits = bits; S->best = *g; }
 }
 
@@ -652,7 +740,7 @@ static void try_multiple(search_t *S, grid_t *g) {
     try_grid(S, g);
 }
 
-static void find_form(search_t *S) {
+CM_HOT static void find_form(search_t *S) {
     grid_t g = {F_BITS, 0, 0, 0, 1, 1, 0, 0, 1.0};
     S->bits = 1e9; S->tries = 0;
     try_grid(S, &g);
@@ -741,6 +829,7 @@ static size_t most_often(count_t *c, size_t m) {
 static int want_list(search_t *S, size_t n) {
     const grid_t *g = &S->best;
     size_t k, m = 0;
+    S->all = 0;
     for (size_t i = 0; i < S->m; i++) {
         int64_t c, u;
         S->fit[i] = take_apart(g, inverse(g), S->x[i], &S->n[i], &c, &u) != H_HOLES;
@@ -870,7 +959,8 @@ static int get_same(const uint8_t *in, size_t inlen, double *out, size_t n) {
 typedef struct tsg_column {
     const double *s;
     search_t *S;
-    int64_t *nn, *cc, *uu;
+    int64_t *nn, *cc, *uu, *usual;               /* usual: what the usual guess misses by */
+    double cost;                                 /* and what that comes to; 0: not yet */
     uint8_t *hole;
     grid_t g;
     size_t n;
@@ -882,12 +972,12 @@ typedef struct tsg_column {
 
 static void column_free(column_t *c) { free(c->S); free(c->nn); free(c->hole); tsj_free(&c->rule); }
 
-static int column_take(column_t *c, const double *s, size_t n) {
+CM_HOT static int column_take(column_t *c, const double *s, size_t n) {
     search_t *S = c->S = malloc(sizeof *S);
-    int64_t *nn = c->nn = malloc(3 * n * sizeof *nn);
+    int64_t *nn = c->nn = malloc(4 * n * sizeof *nn);
     uint8_t *hole = c->hole = malloc(n);
     if (!S || !nn || !hole) return -1;
-    c->cc = nn + n; c->uu = nn + 2 * n; c->n = n; c->s = s;
+    c->cc = nn + n; c->uu = nn + 2 * n; c->usual = nn + 3 * n; c->n = n; c->s = s;
 
     /* a sample, in runs. Holes are left out of it where they are most. */
     size_t fin = 0;
@@ -935,9 +1025,10 @@ static size_t put_grid(uint8_t *head, const grid_t *g, int listed) {
     return h;
 }
 
-/* The payload: with a rule, `join` is what tsj_load read it from. */
-static size_t column_write(const column_t *c, const double *s, const list_t *l, tsj_rule_t *r,
-                           const tsj_head_t *join, uint8_t *out, size_t cap) {
+/* The payload: with a rule, `join` is what tsj_load read it from, and `miss` what
+ * it leaves. */
+static size_t column_write(const column_t *c, const list_t *l, const tsj_rule_t *r, const tsj_head_t *join,
+                           const int64_t *miss, uint8_t *out, size_t cap) {
     const grid_t *g = &c->g;
     const size_t n = c->n;
     uint8_t head[HDR_MAX + TSJ_HDR];
@@ -954,8 +1045,7 @@ static size_t column_write(const column_t *c, const double *s, const list_t *l, 
     if (!tail) return 0;
     k.low = malloc(n * 25 + 16); k.lcap = n * 25 + 16;
     k.buf = tail; k.cap = cap; k.range = ~(uint64_t)0;
-    if (k.low && !(r ? code_all(&k, 1, g, l, r, NULL, NULL, NULL, s, c->hole, c->nn, c->cc, c->uu, n)
-                     : code_all(&k, 1, g, l, NULL, NULL, NULL, NULL, s, c->hole, c->nn, c->cc, c->uu, n))) {
+    if (k.low && !write_misses(&k, g->uses, l, r ? r->lean : NULL, miss, c->s, c->hole, c->cc, c->uu, n)) {
         flush(&k);
         size_t t = k.pos;
         h += put_num(head + h, k.lpos);
@@ -999,8 +1089,61 @@ static const list_t *list_of(column_t *c) {
     return &c->l;
 }
 
+/* What a rule leaves to be coded. `own` is the column as a sum sees it. */
+CM_HOT static void add_lag(int64_t *sum, const int64_t *v, int64_t w, size_t lag, size_t n) {
+    for (size_t i = lag + 1; i < n; i++) sum[i] = (int64_t)((uint64_t)sum[i] + (uint64_t)w * (uint64_t)sub(v[i - lag], v[i - lag - 1]));
+}
+CM_HOT static void end_sum(int64_t *sum, const int64_t *v, int64_t level, int shift, size_t n) {
+    for (size_t i = 1; i < n; i++) sum[i] = (int64_t)((uint64_t)sum[i] + (uint64_t)level * (uint64_t)v[i - 1]);
+    if (shift) for (size_t i = 0; i < n; i++) sum[i] = shr((uint64_t)sum[i], shift);
+    for (size_t i = 1; i < n; i++) sum[i] = add(sum[i], v[i - 1]);
+}
+CM_HOT static void sub_all(int64_t *miss, const int64_t *v, const int64_t *p, size_t n) {
+    for (size_t i = 0; i < n; i++) miss[i] = sub(v[i], p[i]);
+}
+static void misses(const column_t *c, const tsj_rule_t *r, const int64_t *own_v, int64_t *miss) {
+    const grid_t *g = &c->g;
+    int64_t past[PAST] = {0};
+    unsigned at = 0;
+    const unsigned st = (unsigned)g->stride;
+    const size_t n = c->n;
+    const int kind = r ? r->kind : TSJ_USUAL, plain = !(g->uses & H_HOLES);
+    size_t i = 0;
+    if (plain && kind == TSJ_SAME) { sub_all(miss, c->nn, r->known, n); return; }
+    if (plain && kind == TSJ_SUM) {
+        memcpy(miss, r->known, n * sizeof *miss);
+        for (int k = 0; k < r->nlag; k++) add_lag(miss, own_v, r->w[k], (size_t)r->lag[k], n);
+        end_sum(miss, own_v, r->level, r->shift, n);
+        if (r->bits) for (; i < n; i++) miss[i] = order_of((double)miss[i] * r->unfix);
+        sub_all(miss, c->nn, miss, n);
+        return;
+    }
+    own_t own;
+    memset(&own, 0, sizeof own);
+    for (; i < n; i++) {
+        if (plain && i == 3 * st) { miss_all(miss, c->nn, g->pred, g->zero, st, i, n); return; }
+        miss[i] = 0;
+        if (c->hole[i]) {
+            if (st > 1) { past[at & (PAST - 1)] = past[(at - st) & (PAST - 1)]; at++; }
+            continue;
+        }
+        int64_t p;
+        if (kind == TSJ_SAME) p = r->known[i];
+        else if (kind == TSJ_SUM) {
+            p = own_sum(r, &own, r->known[i]);
+            own_next(&own, own_v[i]);
+        } else p = guess(g->pred, g->zero, past[(at - st) & (PAST - 1)], past[(at - 2 * st) & (PAST - 1)], past[(at - 3 * st) & (PAST - 1)]);
+        past[at++ & (PAST - 1)] = c->nn[i];
+        miss[i] = sub(c->nn[i], p);
+    }
+}
+static const int64_t *usual_of(column_t *c) {
+    if (c->cost == 0) { misses(c, NULL, NULL, c->usual); c->cost = cost(c->usual, c->n) + 1e-300; }
+    return c->usual;
+}
+
 size_t tsg_write(column_t *c, uint8_t *out, size_t cap) {
-    return column_write(c, c->s, list_of(c), NULL, NULL, out, cap);
+    return column_write(c, list_of(c), NULL, NULL, usual_of(c), out, cap);
 }
 
 size_t tsg_encode(const double *s, size_t n, uint8_t *out, size_t cap) {
@@ -1012,41 +1155,12 @@ size_t tsg_encode(const double *s, size_t n, uint8_t *out, size_t cap) {
     return r;
 }
 
-/* What a rule leaves to be coded, and about how many bits that is each. */
-static double misses(const column_t *c, const double *s, const tsj_rule_t *r, int64_t *miss) {
-    const grid_t *g = &c->g;
-    int64_t past[PAST] = {0};
-    unsigned at = 0;
-    const unsigned st = (unsigned)g->stride;
-    own_t own;
-    memset(&own, 0, sizeof own);
-    size_t k = 0;
-    for (size_t i = 0; i < c->n; i++) {
-        miss[i] = 0;
-        if (c->hole[i]) {
-            if (st > 1) { past[at & (PAST - 1)] = past[(at - st) & (PAST - 1)]; at++; }
-            continue;
-        }
-        int64_t p;
-        if (r && r->kind == TSJ_SAME) p = r->known[i];
-        else if (r && r->kind == TSJ_SUM) {
-            p = own_sum(r, &own, r->known[i]);
-            own_next(&own, r->bits ? tsj_fixed(s[i], r->fix, TSJ_WIDE, own.last) : c->nn[i]);
-        } else p = guess(g->pred, g->zero, past[(at - st) & (PAST - 1)], past[(at - 2 * st) & (PAST - 1)], past[(at - 3 * st) & (PAST - 1)]);
-        past[at++ & (PAST - 1)] = c->nn[i];
-        miss[i] = sub(c->nn[i], p);
-        k++;
-    }
-    return k ? cost(miss, c->n) : 0;
-}
-
 /* How strongly to lean, by coding a stretch from the middle, and the part of it
  * that saves. 0: not at all. */
-static int lean_by(const column_t *c, const double *s, const list_t *l, const tsj_rule_t *r, double *saves) {
+static int lean_by(const column_t *c, const list_t *l, const tsj_rule_t *r, const int64_t *miss, double *saves) {
     enum { STRETCH = 8192 };
     size_t n = c->n < STRETCH ? c->n : STRETCH, from = (c->n - n) / 2, best = 0, plain = 0;
     int16_t *lean = malloc((n + 1) * sizeof *lean);
-    tsj_rule_t t = *r;
     int by = 0;
     coder_t k;
     memset(&k, 0, sizeof k);
@@ -1055,8 +1169,7 @@ static int lean_by(const column_t *c, const double *s, const list_t *l, const ts
     if (lean && k.low) for (int a = 0; a <= 16 && by * 2 >= a - 4; a = a ? 2 * a : 4) {   /* until it gets no better */
         k.pos = k.lpos = 0; k.base = k.acc = 0; k.have = k.bad = 0; k.range = ~(uint64_t)0;
         for (size_t i = 0; i < n; i++) lean[i] = (int16_t)(r->lean[from + i] * a / 8);
-        t.lean = lean; t.known = r->known ? r->known + from : NULL;
-        if (code_all(&k, 1, &c->g, l, &t, NULL, NULL, NULL, s + from, c->hole + from, c->nn + from, c->cc + from, c->uu + from, n)) break;
+        if (write_misses(&k, c->g.uses, l, lean, miss + from, c->s + from, c->hole + from, c->cc + from, c->uu + from, n)) break;
         size_t len = k.pos + k.lpos;
         if (!a) plain = len;
         if (!a || len + len / 512 + 4 < best) { best = len; by = a; }
@@ -1076,7 +1189,8 @@ size_t tsg_write_joined(column_t *c, tsj_from_t *from, uint8_t *out, size_t cap,
     tsj_rule_t r, t;
     tsj_head_t head, h;
     size_t len = 0, at;
-    int64_t *miss = malloc(4 * n * sizeof *miss), *other = miss + n, *own = other + n, *usual = own + n;
+    int64_t *miss = malloc(3 * n * sizeof *miss), *other = miss + n, *own = other + n;
+    const int64_t *usual = usual_of(c);
     if (!miss) return 0;
     memset(&r, 0, sizeof r);
     head.len = 0;
@@ -1094,36 +1208,40 @@ size_t tsg_write_joined(column_t *c, tsj_from_t *from, uint8_t *out, size_t cap,
         j.own = own;
     }
     const int64_t *left = usual;                       /* to be coded, as it stands */
-    double was = misses(c, s, NULL, usual), best = was;
+    double was = c->cost, best = was;
     for (int kind = TSJ_SUM; kind <= TSJ_SAME; kind++) {
         if (kind == TSJ_SAME && (c->g.mul != 1 || c->g.shift || c->g.add)) break;
         if (!(kind == TSJ_SUM ? tsj_find_sum(&j, from, &h) : tsj_find_same(&j, from, &h))) continue;
         at = 0;
         if (tsj_load(&t, h.b, h.len, &at, j.bits, from, n)) continue;
-        double b = misses(c, s, &t, other) + 8.0 * (double)h.len / (double)n;
+        misses(c, &t, j.own, other);
+        double b = cost(other, n) + 8.0 * (double)h.len / (double)n;
         if (b < best - was * 0.002) {                  /* or it is not worth the time */
             best = b;
             tsj_free(&r); r = t; head = h;
             int64_t *m = miss; miss = other; other = m; left = miss;
         } else tsj_free(&t);
     }
-    /* The estimate says more than 2% only of columns that do gain by it, but it
+    /* Columns of which the estimate says at least 1.5% do gain by it, but it
      * knows nothing of lists. */
     if (r.kind == TSJ_USUAL) l = list_of(c);
-    else if (sure) *sure = best < was * 0.97 && !list_of(c)->n;
+    const int guess = r.kind == TSJ_USUAL || !list_of(c)->n;
+    double hope = was > 0 ? best / was : 1;            /* what is left of it */
     if (tsj_find_lean(&j, left, from, &head, &h) && !tsj_add_lean(&r, &h, from, n)) {
         double saves;
-        int by = lean_by(c, s, l, &r, &saves);
+        int by = lean_by(c, l, &r, left, &saves);
         tsj_weigh_lean(&r, by, n);
-        if (sure && r.kind == TSJ_USUAL) *sure = saves > 0.02;
+        hope *= 1 - saves;
         h.b[1] = (uint8_t)by;
         c->join = h;
         if (by) head = h;
     } else c->join = head;
-    if (head.len) len = column_write(c, s, l, &r, &head, out, cap);
+    if (sure) *sure = guess && hope < 0.985;
+    if (head.len) len = column_write(c, l, &r, &head, left, out, cap);
     tsj_free(&c->rule);
     c->rule = r;
     free(miss < other ? miss : other);
+    tsj_done(&j);
     return len;
 }
 

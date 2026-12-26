@@ -25,9 +25,18 @@
  * Integer code gives the same answer either way, so this is speed only. */
 #if defined(__x86_64__) && defined(__linux__) && defined(__GNUC__) && \
     !defined(__clang__) && !defined(__SANITIZE_ADDRESS__) && !defined(PP_NO_CLONES)
+#define CM_CLONES 1
 #define CM_HOT __attribute__((target_clones("avx2", "default"), optimize("O3")))
 #else
 #define CM_HOT
+#endif
+/* For shifts by all sorts of amounts and for counting bits, later processors have
+ * better instructions. Whole numbers only: they can also multiply and add
+ * doubles in one go, which does not give the same. */
+#ifdef CM_CLONES
+#define CM_BITS __attribute__((target_clones("arch=haswell", "default")))
+#else
+#define CM_BITS
 #endif
 #if defined(__GNUC__)
 #define CM_INLINE static inline __attribute__((always_inline))

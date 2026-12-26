@@ -13,6 +13,7 @@
  * answer. From there on it is whole numbers, 30 bits of a source, that wrap
  * around where a file made to do so makes them. */
 #include "ts_join.h"
+#include "cm.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -140,20 +141,52 @@ static int wait_for(const struct tsj_work *k, const feed_t *s, size_t upto) {
     return k->from->wait(k->from, s->back, upto) || (s->other != s->back && k->from->wait(k->from, s->other, upto));
 }
 
+/* Loops that a compiler makes several numbers at a time of. What they add up is in
+ * four sums that go round, so it is the same on any processor. */
+typedef double v4_t __attribute__((vector_size(32), aligned(8), may_alias));
+#define V4(p) (*(const v4_t *)(p))
+static inline double all_of(const v4_t *s) { return (*s)[0] + (*s)[1] + (*s)[2] + (*s)[3]; }
+
+/* A source in 30 bits, unless there is one that is not a number that small. */
+CM_HOT static int fix_all(int32_t *x, const double *v, double by, size_t m) {
+    int bad = 0;
+    for (size_t t = 0; t < m; t++) {
+        double u = v[t] * by;
+        int ok = (u > -NARROW) & (u < NARROW);
+        x[t] = (int32_t)(ok ? u : 0);
+        bad |= !ok;
+    }
+    return bad;
+}
+CM_HOT static void combine_all(double *z, int op, const double *a, const double *b, size_t m) {
+    switch (op) {
+    case OP_MUL:   for (size_t t = 0; t < m; t++) z[t] = combine(OP_MUL, a[t], b[t]); break;
+    case OP_DIV:   for (size_t t = 0; t < m; t++) z[t] = combine(OP_DIV, a[t], b[t]); break;
+    case OP_UNDER: for (size_t t = 0; t < m; t++) z[t] = combine(OP_UNDER, a[t], b[t]); break;
+    default:       for (size_t t = 0; t < m; t++) z[t] = combine(op, a[t], b[t]); break;
+    }
+}
+static const double *in_a_row(double *d, tsj_col_t c, size_t i, size_t m) {
+    const double *v = c.v + i * c.step;
+    if (c.step == 1) return v;
+    for (size_t t = 0; t < m; t++) d[t] = v[t * c.step];
+    return d;
+}
+
 /* A source in 30 bits, for m rows from row i on; x[-1] is the one before. */
 static void narrow(int32_t *x, feed_t *s, size_t i, size_t m) {
-    const tsj_col_t a = {s->a.v + i * s->a.step, s->a.step}, b = {s->b.v + i * s->b.step, s->b.step};
-    const double by = s->by;
-    int32_t held = s->past[PAST - 1];
+    double a[TSJ_PACE], b[TSJ_PACE];
+    const double *v = in_a_row(a, s->a, i, m);
     memcpy(x - PAST, s->past, sizeof s->past);
-#define EACH(expr) for (size_t t = 0; t < m; t++) x[t] = held = (int32_t)tsj_fixed(expr, by, NARROW, held)
-    if (s->op == OP_ONE) EACH(a.v[t * a.step]);
-    else EACH(combine(s->op, a.v[t * a.step], b.v[t * b.step]));
-#undef EACH
+    if (s->op != OP_ONE) { combine_all(a, s->op, v, in_a_row(b, s->b, i, m), m); v = a; }
+    if (fix_all(x, v, s->by, m)) {
+        int32_t held = s->past[PAST - 1];
+        for (size_t t = 0; t < m; t++) x[t] = held = (int32_t)tsj_fixed(v[t], s->by, NARROW, held);
+    }
     memmove(s->past, x + m - PAST, sizeof s->past);
 }
 
-static void add_term(int64_t *sum, const int32_t *x, int term, int64_t w, size_t i, size_t m) {
+CM_HOT static void add_term(int64_t *sum, const int32_t *x, int term, int64_t w, size_t i, size_t m) {
     const uint64_t u = (uint64_t)w;
     uint64_t *t = (uint64_t *)sum;
     const size_t lag = term > 1 ? (size_t)term - 1 : 0, from = i > lag ? 0 : lag + 1 - i;
@@ -163,7 +196,7 @@ static void add_term(int64_t *sum, const int32_t *x, int term, int64_t w, size_t
 
 /* How long a column's differences are against what they have been of late, in
  * sixteenths of a bit. */
-static void add_lively(int32_t *sum, const int32_t *x, int *was, size_t i, size_t m) {
+CM_BITS static void add_lively(int32_t *sum, const int32_t *x, int *was, size_t i, size_t m) {
     int size = *was;
     for (size_t k = i == 0; k < m; k++) {
         int len = bits_of(zig((int64_t)x[k] - x[(ptrdiff_t)k - 1])) * 16;
@@ -173,7 +206,13 @@ static void add_lively(int32_t *sum, const int32_t *x, int *was, size_t i, size_
     *was = size;
 }
 
-static inline int16_t weigh(int32_t live, int by, int k) { return (int16_t)(live * by / (8 * k)); }
+CM_HOT static void weigh(int16_t *lean, const int32_t *live, int by, int k, size_t n) {
+    switch (k) {                                   /* a constant divides quicker */
+    case 1:  for (size_t i = 0; i < n; i++) lean[i] = (int16_t)(live[i] * by / 8); break;
+    case 2:  for (size_t i = 0; i < n; i++) lean[i] = (int16_t)(live[i] * by / 16); break;
+    default: for (size_t i = 0; i < n; i++) lean[i] = (int16_t)(live[i] * by / 24); break;
+    }
+}
 
 int tsj_more(tsj_rule_t *r, size_t upto) {
     struct tsj_work *k = r->work;
@@ -190,7 +229,7 @@ int tsj_more(tsj_rule_t *r, size_t upto) {
                 narrow(x, &k->lively[j], i, m);
                 add_lively(k->live, x, &k->lively[j].size, i, m);
             }
-            for (size_t t = 0; t < m; t++) r->lean[i + t] = weigh(k->live[t], k->by, k->nlively);
+            weigh(r->lean + i, k->live, k->by, k->nlively, m);
             if (r->live) memcpy(r->live + i, k->live, m * sizeof *k->live);
         }
         if (r->kind == TSJ_SAME) {
@@ -216,7 +255,7 @@ int tsj_more(tsj_rule_t *r, size_t upto) {
 void tsj_weigh_lean(tsj_rule_t *r, int by, size_t n) {
     if (!by) { free(r->lean); r->lean = NULL; return; }
     if (!r->lean && !(r->lean = malloc((n + 1) * sizeof *r->lean))) return;
-    for (size_t i = 0; i < n; i++) r->lean[i] = weigh(r->live[i], by, r->nlive);
+    weigh(r->lean, r->live, by, r->nlive, n);
 }
 
 static struct tsj_work *new_work(tsj_from_t *from, size_t n) {
@@ -309,7 +348,7 @@ bad:
 
 #define ROWS   4096                 /* looked at, in runs */
 #define RUN    512
-#define NEAR   64                   /* columns considered */
+#define NEAR   TSJ_NEAR             /* columns considered */
 #define PAIRED 24                   /* and two at a time */
 #define NPEER  6                    /* columns, and pairs, that get as far as the fit */
 #define NPAIR  TSJ_NPAIR
@@ -321,8 +360,9 @@ bad:
 typedef struct { int op, a, b; } src_t;
 typedef struct {
     size_t m, row[ROWS];
+    int all, at[ROWS];              /* which of the rows that a tsj_seen_t has; all of them */
     double y[ROWS], res[ROWS], wt[ROWS], vw[ROWS];
-    double near[NEAR + 1][ROWS];    /* difference of each column near by */
+    double near[NEAR + 1][ROWS];    /* difference of each column near by, if not all */
     double v[NREG][ROWS], unit[NREG], top[NREG];
     double g[NREG][NREG], b[NREG], q[MOST][NREG];
     double w[NREG];
@@ -330,55 +370,190 @@ typedef struct {
     src_t src[NPEER + NPAIR]; int nsrc;
 } fit_t;
 
-static double at_row(tsj_col_t c, size_t i) { return c.v[i * c.step]; }
-static double value_of(tsj_col_t a, tsj_col_t b, int op, size_t i) { return combine(op, at_row(a, i), at_row(b, i)); }
-static double gap(double x, double y) { double d = x - y; return d - d == 0 ? d : 0; }
+static inline double gap(double x, double y) { double d = x - y; return d - d == 0 ? d : 0; }
 
 /* Rows to look at: all, or some runs of them. The 17 before each are there. */
-static void choose_rows(fit_t *f, const tsj_job_t *j) {
-    size_t first = TSJ_LAGS + 1, of = j->n - first;
-    f->m = 0;
-    if (of <= ROWS) { for (size_t i = first; i < j->n; i++) if (!j->hole[i]) f->row[f->m++] = i; return; }
-    size_t runs = ROWS / RUN, skip = (of - RUN) / (runs - 1);
-    for (size_t r = 0; r < runs; r++)
-        for (size_t i = first + r * skip, e = i + RUN; i < e; i++) if (!j->hole[i]) f->row[f->m++] = i;
+typedef struct { size_t runs, len, skip; } plan_t;
+static plan_t plan_for(size_t n) {
+    size_t of = n - (TSJ_LAGS + 1);
+    if (of <= ROWS) return (plan_t){1, of, 0};
+    return (plan_t){ROWS / RUN, RUN, (of - RUN) / (ROWS / RUN - 1)};
 }
 
-static double average(const double *x, size_t m) {
-    double s = 0;
-    for (size_t i = 0; i < m; i++) s += fabs(x[i]);
-    return m ? s / (double)m : 0;
+static void choose_rows(fit_t *f, const tsj_job_t *j) {
+    const plan_t p = plan_for(j->n);
+    f->m = 0;
+    for (size_t r = 0, k = 0; r < p.runs; r++)
+        for (size_t i = TSJ_LAGS + 1 + r * p.skip, e = i + p.len; i < e; i++, k++)
+            if (!j->hole[i]) { f->at[f->m] = (int)k; f->row[f->m++] = i; }
+    f->all = f->m == p.runs * p.len;
+}
+
+/* What there is to know of a column that may help others. */
+#define REACH 4                     /* rows back that a term goes */
+struct tsj_seen {
+    size_t n;
+    double gap[ROWS];               /* the difference, at each of the rows */
+    double win[ROWS + ROWS / RUN * REACH];     /* the runs, and what comes before them */
+    double probe[PROBE];
+    int32_t lively[ROWS];           /* rows from the middle */
+    double size;                    /* of lively, squared; 0: it is no use */
+    int scale;
+};
+static size_t place(plan_t p, size_t i) { return i + REACH * (i / p.len + 1); }     /* of a row in win */
+static size_t probe_row(size_t i, size_t n) { return (size_t)(((double)i + 0.5) * (double)n / PROBE); }
+
+/* The power of two that puts `top` just under 2^30. */
+static int scale_for(double top, int width) {
+    int e;
+    if (!(top > 0) || top - top != 0) return 0;
+    frexp(top, &e);
+    e = width - e;
+    return e > MAXSCALE ? MAXSCALE : e < -MAXSCALE ? -MAXSCALE : e;
+}
+
+CM_HOT static void all_gaps(double *g, const double *v, size_t m) {
+    for (size_t i = 0; i < m; i++) g[i] = gap(v[i], v[(ptrdiff_t)i - 1]);
+}
+CM_HOT static void numbers(double *g, const double *v, size_t m) {
+    for (size_t i = 0; i < m; i++) g[i] = gap(v[i], 0);
+}
+/* The smallest step there is, and the largest number. */
+CM_HOT static void step_and_top(const double *v, size_t n, double *step, double *top) {
+    const double inf = HUGE_VAL;
+    v4_t s = {inf, inf, inf, inf}, t = {0, 0, 0, 0};
+    double low[4], high[4];
+    size_t i = 1;
+    for (int k = 0; k < 4; k++) { low[k] = s[k]; high[k] = t[k]; }
+    for (; i < n; i++) {
+        double d = fabs(gap(v[i], v[i - 1])), a = v[i] - v[i] == 0 ? fabs(v[i]) : 0;
+        d = d > 0 ? d : inf;
+        low[i & 3] = d < low[i & 3] ? d : low[i & 3];
+        high[i & 3] = a > high[i & 3] ? a : high[i & 3];
+    }
+    for (int k = 1; k < 4; k++) { if (low[k] < low[0]) low[0] = low[k]; if (high[k] > high[0]) high[0] = high[k]; }
+    *step = low[0] < inf ? low[0] : 0;
+    *top = high[0];
+}
+
+tsj_seen_t *tsj_look(tsj_col_t c, size_t n) {
+    if (n < 128 || !c.v) return NULL;
+    struct tsj_seen *s = malloc(sizeof *s);
+    if (!s) return NULL;
+    const plan_t p = plan_for(n);
+    s->n = n;
+    for (size_t r = 0; r < p.runs; r++) {
+        double *w = s->win + r * (p.len + REACH);
+        const double *v = c.v + (TSJ_LAGS + 1 - REACH + r * p.skip) * c.step;
+        for (size_t i = 0; i < p.len + REACH; i++) w[i] = v[i * c.step];
+        all_gaps(s->gap + r * p.len, w + REACH, p.len);
+    }
+    for (size_t i = 0; i < PROBE; i++) s->probe[i] = c.v[probe_row(i, n) * c.step];
+
+    size_t m = n < ROWS ? n : ROWS;
+    double d[ROWS], step, top;
+    int32_t room[PAST + ROWS];
+    feed_t f;
+    memset(&f, 0, sizeof f);
+    f.a.v = in_a_row(d, c, (n - m) / 2, m); f.a.step = 1; f.b = f.a;
+    step_and_top(f.a.v, m, &step, &top);           /* the smallest there is counts as one */
+    s->size = 0;
+    if (step == 0) return s;
+    int most = scale_for(top, 29);
+    s->scale = scale_for(step, 1);
+    if (s->scale > most) s->scale = most;
+    f.by = ldexp(1, s->scale);
+    narrow(room + PAST, &f, 0, m);
+    memset(s->lively, 0, sizeof s->lively);
+    add_lively(s->lively, room + PAST, &f.size, 0, m);
+    int64_t sum = 0;
+    for (size_t i = 0; i < m; i++) sum += (int64_t)s->lively[i] * s->lively[i];
+    s->size = (double)sum;
+    return s;
+}
+void tsj_forget(tsj_seen_t *s) { free(s); }
+
+static const struct tsj_seen *see(tsj_job_t *j, tsj_from_t *from, int back) {
+    const struct tsj_seen *s = from->seen ? from->seen(from, back, j->n) : NULL;
+    if (s) return s;
+    if (!j->mine[back]) j->mine[back] = tsj_look(from->get(from, back), j->n);
+    return j->mine[back];
+}
+void tsj_done(tsj_job_t *j) {
+    for (int c = 0; c <= NEAR; c++) { free(j->mine[c]); j->mine[c] = NULL; }
+}
+
+CM_HOT static double average(const double *x, size_t m) {
+    double s[4] = {0};
+    v4_t t = {0, 0, 0, 0};
+    size_t i = 0;
+    for (; i + 4 <= m; i += 4) { v4_t v = V4(x + i), a; for (int k = 0; k < 4; k++) a[k] = fabs(v[k]); t += a; }
+    for (int k = 0; k < 4; k++) s[k] = t[k];
+    for (; i < m; i++) s[0] += fabs(x[i]);
+    return m ? (s[0] + s[1] + s[2] + s[3]) / (double)m : 0;
 }
 /* Far misses count by their size, not its square: bits go with the logarithm. */
-static void reweigh(fit_t *f, double least) {
-    double u = average(f->res, f->m) + least;
-    for (size_t i = 0; i < f->m; i++) f->wt[i] = 1 / (u + fabs(f->res[i]));
+CM_HOT static void weights(double *wt, const double *res, double u, size_t m) {
+    for (size_t i = 0; i < m; i++) wt[i] = 1 / (u + fabs(res[i]));
 }
-static double dot(const double *a, const double *b, size_t m) {
-    typedef double two_t __attribute__((vector_size(16), aligned(8)));
-    two_t s = {0, 0}, t = {0, 0};
-    size_t i = 0;
-    for (; i + 4 <= m; i += 4) {
-        s += *(const two_t *)(a + i) * *(const two_t *)(b + i);
-        t += *(const two_t *)(a + i + 2) * *(const two_t *)(b + i + 2);
+static void reweigh(fit_t *f, double least) { weights(f->wt, f->res, average(f->res, f->m) + least, f->m); }
+
+/* a with each of k others */
+CM_HOT static void dots(double *out, const double *a, const double *const *b, int k, size_t m) {
+    const size_t whole = m & ~(size_t)3;
+    for (int j = 0; j < k; j += 4) {
+        const double *const b0 = b[j], *const b1 = b[j + 1 < k ? j + 1 : j], *const b2 = b[j + 2 < k ? j + 2 : j], *const b3 = b[j + 3 < k ? j + 3 : j];
+        v4_t s = {0, 0, 0, 0}, t = s, u = s, v = s;
+        for (size_t i = 0; i < whole; i += 4) {
+            const v4_t x = V4(a + i);
+            s += x * V4(b0 + i); t += x * V4(b1 + i); u += x * V4(b2 + i); v += x * V4(b3 + i);
+        }
+        for (size_t i = whole; i < m; i++) { s[0] += a[i] * b0[i]; t[0] += a[i] * b1[i]; u[0] += a[i] * b2[i]; v[0] += a[i] * b3[i]; }
+        out[j] = all_of(&s);
+        if (j + 1 < k) out[j + 1] = all_of(&t);
+        if (j + 2 < k) out[j + 2] = all_of(&u);
+        if (j + 3 < k) out[j + 3] = all_of(&v);
     }
-    for (; i < m; i++) s[0] += a[i] * b[i];
-    return s[0] + s[1] + t[0] + t[1];
+}
+/* a with itself and with y, under the weights */
+CM_HOT static void two_dots(double *aa, double *ay, const double *a, const double *y, const double *wt, size_t m) {
+    const size_t whole = m & ~(size_t)3;
+    v4_t s = {0, 0, 0, 0}, t = s;
+    for (size_t i = 0; i < whole; i += 4) {
+        const v4_t v = V4(a + i), x = v * V4(wt + i);
+        s += x * v; t += x * V4(y + i);
+    }
+    for (size_t i = whole; i < m; i++) { double x = a[i] * wt[i]; s[0] += x * a[i]; t[0] += x * y[i]; }
+    *aa = all_of(&s); *ay = all_of(&t);
 }
 /* a in terms of the weights, for all products it takes part in */
+CM_HOT static void times(double *z, const double *a, const double *wt, size_t m) {
+    for (size_t i = 0; i < m; i++) z[i] = a[i] * wt[i];
+}
 static const double *weighed(fit_t *f, const double *a) {
-    for (size_t i = 0; i < f->m; i++) f->vw[i] = a[i] * f->wt[i];
+    times(f->vw, a, f->wt, f->m);
     return f->vw;
+}
+CM_HOT static void take_off(double *res, const double *v, double w, size_t m) {
+    for (size_t i = 0; i < m; i++) res[i] -= w * v[i];
+}
+CM_HOT static double scale_all(double *v, double by, size_t m) {
+    double top[4] = {0};
+    size_t i = 0;
+    for (; i + 4 <= m; i += 4) for (int k = 0; k < 4; k++) {
+        double a = fabs(v[i + k]);
+        top[k] = a > top[k] ? a : top[k];
+        v[i + k] *= by;
+    }
+    for (; i < m; i++) { if (fabs(v[i]) > top[0]) top[0] = fabs(v[i]); v[i] *= by; }
+    for (int k = 1; k < 4; k++) if (top[k] > top[0]) top[0] = top[k];
+    return top[0];
 }
 
 static void add_reg(fit_t *f, int r) {
-    double u = average(f->v[r], f->m), top = 0;
+    double u = average(f->v[r], f->m);
     f->unit[r] = u > 0 ? 1 / u : 0;
-    for (size_t i = 0; i < f->m; i++) {
-        if (fabs(f->v[r][i]) > top) top = fabs(f->v[r][i]);
-        f->v[r][i] *= f->unit[r];
-    }
-    f->top[r] = top;
+    f->top[r] = scale_all(f->v[r], f->unit[r], f->m);
 }
 
 /* The least squares for the picks so far, f->w in units of the regressors. */
@@ -407,10 +582,7 @@ static int solve(fit_t *f) {
 }
 static void residual(fit_t *f) {
     memcpy(f->res, f->y, f->m * sizeof *f->y);
-    for (int k = 0; k < f->np; k++) {
-        const double w = f->w[f->pick[k]], *v = f->v[f->pick[k]];
-        for (size_t i = 0; i < f->m; i++) f->res[i] -= w * v[i];
-    }
+    for (int k = 0; k < f->np; k++) take_off(f->res, f->v[f->pick[k]], f->w[f->pick[k]], f->m);
 }
 
 /* Takes the regressors one by one, each time the one that helps most, for as
@@ -419,11 +591,10 @@ static int fit_sum(fit_t *f, int nreg, size_t n, double least) {
     double g[NREG], b[NREG], e;
     char in[NREG] = {0};
     for (int i = 0; i < nreg; i++) {
-        const double *v = weighed(f, f->v[i]);
-        b[i] = f->b[i] = dot(v, f->y, f->m);
-        g[i] = f->g[i][i] = dot(v, f->v[i], f->m);
+        two_dots(&g[i], &b[i], f->v[i], f->y, f->wt, f->m);
+        f->b[i] = b[i]; f->g[i][i] = g[i];
     }
-    e = dot(weighed(f, f->y), f->y, f->m);
+    two_dots(&e, &e, f->y, f->y, f->wt, f->m);
     for (f->np = 0; f->np < MOST; ) {
         int best = -1;
         double most = 0;
@@ -434,9 +605,12 @@ static int fit_sum(fit_t *f, int nreg, size_t n, double least) {
         double bits = best < 0 ? 0 : most < e ? log2(e / (e - most)) / 2 : 9;
         if (bits * (double)n < 40 || bits * (double)f->m < 6) break;
         in[best] = 1;
-        const double *v = weighed(f, f->v[best]);
-        for (int i = 0; i < nreg; i++)                 /* the row that is needed, not all of them */
-            if (!in[i]) f->g[best][i] = f->g[i][best] = dot(v, f->v[i], f->m);
+        int other[NREG], k = 0;                        /* the row that is needed, not all of them */
+        const double *with[NREG];
+        double got[NREG];
+        for (int i = 0; i < nreg; i++) if (!in[i]) { other[k] = i; with[k++] = f->v[i]; }
+        dots(got, weighed(f, f->v[best]), with, k, f->m);
+        while (k--) f->g[best][other[k]] = f->g[other[k]][best] = got[k];
         double d = sqrt(g[best]), *q = f->q[f->np], c = b[best] / d;
         for (int i = 0; i < nreg; i++) {
             q[i] = f->g[best][i];
@@ -454,12 +628,13 @@ static int fit_sum(fit_t *f, int nreg, size_t n, double least) {
         reweigh(f, least);
         for (int i = 0; i < f->np; i++) {
             const int p = f->pick[i];
-            const double *v = weighed(f, f->v[p]);
-            for (int k = 0; k <= i; k++) {
-                int o = f->pick[k];
-                f->g[p][o] = f->g[o][p] = dot(v, f->v[o], f->m);
-            }
-            f->b[p] = dot(v, f->y, f->m);
+            const double *with[MOST + 1];
+            double got[MOST + 1];
+            for (int k = 0; k <= i; k++) with[k] = f->v[f->pick[k]];
+            with[i + 1] = f->y;
+            dots(got, weighed(f, f->v[p]), with, i + 2, f->m);
+            for (int k = 0; k <= i; k++) f->g[p][f->pick[k]] = f->g[f->pick[k]][p] = got[k];
+            f->b[p] = got[i + 1];
         }
         if (!solve(f)) return 0;
         residual(f);
@@ -467,16 +642,44 @@ static int fit_sum(fit_t *f, int nreg, size_t n, double least) {
     return 1;
 }
 
-/* Pairs of columns that together say what this one is, but for a factor. */
-static int look_for_pairs(const tsj_job_t *j, tsj_from_t *from, tsj_pair_t *out) {
+/* Pairs of columns that together say what this one is, but for a factor. How far
+ * off is z times that, against `usual`, by and large? 2 if it is no use. */
+CM_HOT static double pair_miss(int op, const double *a, const double *b, const double *y, int m, double usual) {
+    double z[PROBE], q[4], miss = 0;
+    int bad = 0;
+    v4_t yz = {0, 0, 0, 0}, zz = yz, off = yz;
+    memset(z, 0, sizeof z);
+    combine_all(z, op, a, b, (size_t)m);
+    for (int i = 0; i < m; i++) { int ok = z[i] - z[i] == 0; z[i] = ok ? z[i] : 0; bad += !ok; }
+    if (bad * 4 > m) return 2;
+    for (int i = 0; i < PROBE; i += 4) { yz += V4(y + i) * V4(z + i); zz += V4(z + i) * V4(z + i); }
+    double yy = all_of(&yz), all = all_of(&zz);
+    if (!(all > 0) || all - all != 0) return 2;
+    double w = yy / all, some = 1 / usual;
+    for (int i = 0; i < PROBE; i += 4) {
+        for (int k = 0; k < 4; k++) { double e = fabs(y[i + k] - w * z[i + k]) * some; q[k] = e < 1 ? e : 1; }
+        off += V4(q);
+    }
+    if (!(all_of(&off) < 0.5 * m)) return 2;       /* far off: no need for care */
+    for (int again = 0; again < 2; again++) {      /* most of them, not all */
+        yy = all = 0;
+        for (int i = 0; i < m; i++) {
+            double u = 1 / (fabs(y[i] - w * z[i]) + usual * 1e-9);
+            yy += u * y[i] * z[i]; all += u * z[i] * z[i];
+        }
+        w = yy / all;
+    }
+    for (int i = 0; i < m; i++) { double e = fabs(y[i] - w * z[i]) / usual; miss += e < 1 ? e : 1; }
+    return miss / m;
+}
+static int look_for_pairs(tsj_job_t *j, tsj_from_t *from, tsj_pair_t *out) {
     enum { most = NPAIR };
-    double x[PAIRED + 1][PROBE], y[PROBE], z[PROBE], usual = 0, mid = 0;
-    int m = 0, k = from->left < PAIRED ? from->left : PAIRED, n = 0;
-    size_t row[PROBE];
+    double x[PAIRED + 1][PROBE], y[PROBE] = {0}, usual = 0, mid = 0;
+    int m = 0, k = from->left < PAIRED ? from->left : PAIRED, n = 0, at[PROBE];
     if (k < 2) return 0;
     for (int i = 0; i < PROBE; i++) {
-        size_t r = (size_t)(((double)i + 0.5) * (double)j->n / PROBE);
-        if (r < j->n && !j->hole[r] && j->s[r] - j->s[r] == 0) { row[m] = r; y[m++] = j->s[r]; mid += j->s[r]; }
+        size_t r = probe_row((size_t)i, j->n);
+        if (!j->hole[r] && j->s[r] - j->s[r] == 0) { at[m] = i; y[m++] = j->s[r]; mid += j->s[r]; }
     }
     if (m < PROBE / 2) return 0;
     mid /= m;
@@ -484,51 +687,22 @@ static int look_for_pairs(const tsj_job_t *j, tsj_from_t *from, tsj_pair_t *out)
     usual /= m;
     if (!(usual > 0) || usual - usual != 0) return 0;
     for (int c = 1; c <= k; c++) {
-        tsj_col_t col = from->get(from, c);
-        for (int i = 0; i < m; i++) x[c][i] = at_row(col, row[i]);
+        const struct tsj_seen *col = see(j, from, c);
+        if (!col) return 0;
+        for (int i = 0; i < m; i++) x[c][i] = col->probe[at[i]];
     }
     for (int a = 2; a <= k; a++) for (int b = 1; b < a; b++) for (int op = OP_MUL; op < NOP; op++) {
-        double yz = 0, zz = 0, miss = 0;
-        int bad = 0;
-        for (int i = 0; i < m; i++) {
-            z[i] = combine(op, x[a][i], x[b][i]);
-            if (z[i] - z[i] != 0) { z[i] = 0; bad++; }
-            yz += y[i] * z[i]; zz += z[i] * z[i];
-        }
-        if (bad * 4 > m || !(zz > 0) || zz - zz != 0) continue;
-        double w = yz / zz, some = 1 / usual;
-        for (int i = 0; i < m; i++) { double e = fabs(y[i] - w * z[i]) * some; miss += e < 1 ? e : 1; }
-        if (!(miss < 0.5 * m)) continue;               /* far off: no need for care */
-        miss = 0;
-        for (int again = 0; again < 2; again++) {      /* most of them, not all */
-            yz = zz = 0;
-            for (int i = 0; i < m; i++) {
-                double u = 1 / (fabs(y[i] - w * z[i]) + usual * 1e-9);
-                yz += u * y[i] * z[i]; zz += u * z[i] * z[i];
-            }
-            w = yz / zz;
-        }
-        for (int i = 0; i < m; i++) { double e = fabs(y[i] - w * z[i]) / usual; miss += e < 1 ? e : 1; }
-        miss /= m;
+        double miss = pair_miss(op, x[a], x[b], y, m, usual);
         if (!(miss < 0.25)) continue;
-        int at = n < most ? n++ : most;
-        for (; at > 0 && miss < out[at - 1].miss; at--) if (at < most) out[at] = out[at - 1];
-        if (at < most) { out[at].miss = miss; out[at].op = op; out[at].a = a; out[at].b = b; }
+        int to = n < most ? n++ : most;
+        for (; to > 0 && miss < out[to - 1].miss; to--) if (to < most) out[to] = out[to - 1];
+        if (to < most) { out[to].miss = miss; out[to].op = op; out[to].a = a; out[to].b = b; }
     }
     return n;
 }
 static int find_pairs(tsj_job_t *j, tsj_from_t *from) {
     if (j->npair < 0) j->npair = look_for_pairs(j, from, j->pair);
     return j->npair;
-}
-
-/* The power of two that puts `top` just under 2^30. */
-static int scale_for(double top, int width) {
-    int e;
-    if (!(top > 0) || top - top != 0) return 0;
-    frexp(top, &e);
-    e = width - e;
-    return e > MAXSCALE ? MAXSCALE : e < -MAXSCALE ? -MAXSCALE : e;
 }
 
 static void put_source(tsj_head_t *h, src_t s) {
@@ -544,12 +718,19 @@ int tsj_find_sum(tsj_job_t *j, tsj_from_t *from, tsj_head_t *h) {
     choose_rows(f, j);
     if (f->m < 64) goto done;
     const size_t m = f->m;
+    const plan_t plan = plan_for(j->n);
     const int64_t *n = j->own;
-    for (size_t i = 0; i < m; i++) {
-        size_t r = f->row[i];
-        f->y[i] = (double)sub(n[r], n[r - 1]);
-        f->v[0][i] = 1; f->v[1][i] = (double)n[r - 1];
-        for (size_t l = 1; l <= TSJ_LAGS; l++) f->v[1 + l][i] = (double)sub(n[r - l], n[r - l - 1]);
+    double z[ROWS + ROWS / RUN * TSJ_LAGS], all[ROWS];
+    for (size_t r = 0; r < plan.runs; r++) {           /* its own differences, now and before */
+        const int64_t *a = n + r * plan.skip;
+        double *to = z + r * (plan.len + TSJ_LAGS);
+        for (size_t i = 0; i < plan.len + TSJ_LAGS; i++) to[i] = (double)sub(a[i + 1], a[i]);
+    }
+    for (size_t i = 0; i < m; i++) { f->v[0][i] = 1; f->v[1][i] = (double)n[f->row[i] - 1]; }
+    for (size_t l = 0; l <= TSJ_LAGS; l++) {
+        double *v = l ? f->v[1 + l] : f->y, *to = f->all ? v : all;
+        for (size_t r = 0; r < plan.runs; r++) memcpy(to + r * plan.len, z + r * (plan.len + TSJ_LAGS) + TSJ_LAGS - l, plan.len * sizeof *to);
+        if (!f->all) for (size_t i = 0; i < m; i++) v[i] = all[f->at[i]];
     }
     for (int r = 0; r < NOWN; r++) add_reg(f, r);
     const double least = j->bits ? 1 : 0.5;
@@ -562,39 +743,54 @@ int tsj_find_sum(tsj_job_t *j, tsj_from_t *from, tsj_head_t *h) {
     int near = from->left < NEAR ? from->left : NEAR, np = find_pairs(j, from);
     f->nsrc = 0;
     for (int p = 0; p < np; p++) f->src[f->nsrc++] = (src_t){j->pair[p].op, j->pair[p].a, j->pair[p].b};
-    for (int c = 1; c <= near; c++) {
-        tsj_col_t col = from->get(from, c);
-        for (size_t i = 0; i < m; i++) f->near[c][i] = gap(at_row(col, f->row[i]), at_row(col, f->row[i] - 1));
-    }
     double left[ROWS], size[NEAR + 1];
-    for (int c = 1; c <= near; c++) size[c] = dot(weighed(f, f->near[c]), f->near[c], m);
-    char used[NEAR + 1] = {0};
+    const double *gaps[NEAR + 1];                      /* [0]: what is left itself */
     memcpy(left, f->res, m * sizeof *left);
+    gaps[0] = left;
+    for (int c = 1; c <= near; c++) {
+        const struct tsj_seen *col = see(j, from, c);
+        double unused;
+        if (!col) goto done;
+        gaps[c] = col->gap;
+        if (!f->all) {
+            for (size_t i = 0; i < m; i++) f->near[c][i] = col->gap[f->at[i]];
+            gaps[c] = f->near[c];
+        }
+        two_dots(&size[c], &unused, gaps[c], gaps[c], f->wt, m);
+    }
+    char used[NEAR + 1] = {0};
     for (int k = 0; k < NPEER; k++) {
-        double most = 0, by = 0, all;
-        const double *lw = weighed(f, left);
+        double most = 0, by = 0, with[NEAR + 1];
         int best = 0;
-        all = dot(lw, left, m);
+        dots(with, weighed(f, left), gaps, near + 1, m);
         for (int c = 1; c <= near; c++) if (!used[c]) {
-            double xx = size[c], xy = dot(lw, f->near[c], m);
+            double xx = size[c], xy = with[c];
             if (xx > 0 && xy * xy / xx > most) { most = xy * xy / xx; by = xy / xx; best = c; }
         }
-        if (!best || most * (double)m < 8 * all) break;
+        if (!best || most * (double)m < 8 * with[0]) break;
         used[best] = 1;
-        for (size_t i = 0; i < m; i++) left[i] -= by * f->near[best][i];
+        take_off(left, gaps[best], by, m);
         f->src[f->nsrc].op = OP_ONE; f->src[f->nsrc].a = f->src[f->nsrc].b = best; f->nsrc++;
     }
     int scale[NPEER + NPAIR];
     for (int k = 0; k < f->nsrc; k++) {
         const src_t s = f->src[k];
-        tsj_col_t a = from->get(from, s.a), b = from->get(from, s.b);
+        const struct tsj_seen *a = see(j, from, s.a), *b = see(j, from, s.b);
         double top = 0;
+        if (!a || !b) goto done;
+        combine_all(z, s.op, a->win, b->win, plan.runs * (plan.len + REACH));
+        for (int t = 0; t < NTERM; t++) {
+            double *v = f->v[nreg + t], *to = f->all ? v : all;
+            for (size_t r = 0; r < plan.runs; r++) {
+                const double *w = z + r * (plan.len + REACH) + REACH;
+                if (t == 1) numbers(to + r * plan.len, w - 1, plan.len);
+                else all_gaps(to + r * plan.len, w - (t ? t - 1 : 0), plan.len);
+            }
+            if (!f->all) for (size_t i = 0; i < m; i++) v[i] = all[f->at[i]];
+        }
         for (size_t i = 0; i < m; i++) {
-            double x[5];
-            for (size_t l = 0; l < 5; l++) x[l] = value_of(a, b, s.op, f->row[i] - l);
-            if (fabs(x[0]) > top && x[0] - x[0] == 0) top = fabs(x[0]);
-            f->v[nreg][i] = gap(x[0], x[1]); f->v[nreg + 1][i] = gap(x[1], 0);
-            for (int l = 1; l < 4; l++) f->v[nreg + 1 + l][i] = gap(x[l], x[l + 1]);
+            const double x = fabs(z[place(plan, (size_t)f->at[i])]);
+            if (x > top && x - x == 0) top = x;
         }
         scale[k] = scale_for(top, 29);                 /* twice the largest seen still fits */
         const double u = ldexp(1, scale[k]);
@@ -675,15 +871,20 @@ int tsj_find_same(tsj_job_t *j, tsj_from_t *from, tsj_head_t *h) {
     return 1;
 }
 
+CM_HOT static int64_t both(const int32_t *a, const int32_t *b, size_t n) {
+    int64_t s = 0;
+    for (size_t i = 0; i < n; i++) s += (int64_t)a[i] * b[i];
+    return s;
+}
+
 /* The columns that are lively when this one is. */
-int tsj_find_lean(const tsj_job_t *j, const int64_t *miss, tsj_from_t *from, const tsj_head_t *was, tsj_head_t *h) {
+int tsj_find_lean(tsj_job_t *j, const int64_t *miss, tsj_from_t *from, const tsj_head_t *was, tsj_head_t *h) {
     enum { TRY = 16 };
     size_t n = j->n < ROWS ? j->n : ROWS, first = (j->n - n) / 2;
     int near = from->left < TRY ? from->left : TRY, k = 0, who[MAXLEAN], scale[MAXLEAN];
     double best[MAXLEAN];
     if (!near || n < 128) return 0;
-    int32_t *mine = calloc(2 * n, sizeof *mine), *its = mine + n, *room = malloc((PAST + n) * sizeof *room), *x = room + PAST;
-    if (!mine || !room) goto done;
+    int32_t mine[ROWS] = {0};
     int size = 0;
     for (size_t i = 0; i < n; i++) {
         if (j->hole[first + i]) continue;
@@ -694,33 +895,16 @@ int tsj_find_lean(const tsj_job_t *j, const int64_t *miss, tsj_from_t *from, con
     double mm = 0;
     for (size_t i = 0; i < n; i++) mm += (double)mine[i] * mine[i];
     for (int c = 1; c <= near; c++) {
-        tsj_col_t col = from->get(from, c);
-        double step = 0, top = 0;                      /* the smallest there is counts as one */
-        for (size_t i = 1; i < n; i++) {
-            double v = at_row(col, first + i), d = fabs(gap(v, at_row(col, first + i - 1)));
-            if (d > 0 && (step == 0 || d < step)) step = d;
-            if (v - v == 0 && fabs(v) > top) top = fabs(v);
-        }
-        if (step == 0) continue;
-        int s = scale_for(step, 1), most = scale_for(top, 29);
-        if (s > most) s = most;
-        col.v += first * col.step;
-        feed_t f;
-        memset(&f, 0, sizeof f);
-        f.a = f.b = col; f.by = ldexp(1, s);
-        narrow(x, &f, 0, n);
-        memset(its, 0, n * sizeof *its);
-        add_lively(its, x, &f.size, 0, n);
-        double mx = 0, xx = 0;
-        for (size_t i = 0; i < n; i++) { mx += (double)mine[i] * its[i]; xx += (double)its[i] * its[i]; }
-        double r = xx > 0 && mm > 0 ? mx / sqrt(xx * mm) : 0;
+        const struct tsj_seen *col = see(j, from, c);
+        if (!col || !(col->size > 0)) continue;
+        const int s = col->scale;
+        double mx = (double)both(mine, col->lively, n), xx = col->size;
+        double r = mm > 0 ? mx / sqrt(xx * mm) : 0;
         if (r < 0.08) continue;
         int at = k < MAXLEAN ? k++ : MAXLEAN;
         for (; at > 0 && r > best[at - 1]; at--) if (at < MAXLEAN) { best[at] = best[at - 1]; who[at] = who[at - 1]; scale[at] = scale[at - 1]; }
         if (at < MAXLEAN) { best[at] = r; who[at] = c; scale[at] = s; }
     }
-done:
-    free(mine); free(room);
     if (!k) return 0;
     h->len = 0;
     h->b[h->len++] = (uint8_t)((was->len ? was->b[0] : TSJ_USUAL) | 4);

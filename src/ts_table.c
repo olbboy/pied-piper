@@ -53,6 +53,9 @@ typedef struct {
     uint8_t **part;                 /* encode: what each group came to */
     const uint8_t **at;             /* decode: where each column is */
     size_t *len;                    /* of each column */
+    tsj_seen_t **seen;              /* encode: what is known of each column, */
+    uint8_t *over;                  /* the groups that are done, */
+    int low, kept;                  /* the first that is not, and the first column still kept */
 } job_t;
 
 static int take(job_t *j) {
@@ -114,6 +117,35 @@ static tsj_col_t left_of(tsj_from_t *from, int back) {
     r.v = (j->done ? j->d : j->s) + c;
     r.step = (size_t)j->cols;
     return r;
+}
+
+/* Encoder: a column is looked at once, whoever is the first to ask for it. */
+static const tsj_seen_t *seen_of(tsj_from_t *from, int back, size_t n) {
+    left_t *f = (left_t *)from;
+    job_t *j = f->j;
+    int c = f->from.left - back;
+    if (rows_of(j->n, j->cols, c) != n) return NULL;
+    pthread_mutex_lock(&j->lock);
+    tsj_seen_t *s = j->seen[c], *mine = NULL;
+    pthread_mutex_unlock(&j->lock);
+    if (s || !(mine = tsj_look(left_of(from, back), n))) return s;
+    pthread_mutex_lock(&j->lock);
+    if ((s = j->seen[c]) == NULL) { s = j->seen[c] = mine; mine = NULL; }
+    pthread_mutex_unlock(&j->lock);
+    tsj_forget(mine);
+    return s;
+}
+/* A group is done. Groups are taken in order, so once all up to one are, nobody
+ * asks for columns that are far enough to the left of the next. */
+static void forget_up_to(job_t *j, int group) {
+    pthread_mutex_lock(&j->lock);
+    j->over[group] = 1;
+    while (j->low < j->ngroups && j->over[j->low]) j->low++;
+    for (; j->kept < j->cols && j->kept < j->low * j->width - TSJ_NEAR; j->kept++) {
+        tsj_forget(j->seen[j->kept]);
+        j->seen[j->kept] = NULL;
+    }
+    pthread_mutex_unlock(&j->lock);
 }
 
 /* The smaller of a column by itself and with the help of others. `other` has
@@ -192,7 +224,7 @@ size_t tst_encode_parts(const double *s, size_t n, tsj_from_t *from, uint8_t *ou
     size_t room = tst_plain.room(TST_PART), at = 0;
     uint8_t *a = malloc(room), *b = malloc(room);
     for (size_t i = 0; a && b && i < n; i += TST_PART) {
-        later_t f = {{from ? from->left : 0, left_later, NULL, NULL}, from, i};
+        later_t f = {{from ? from->left : 0, left_later, NULL, NULL, NULL}, from, i};
         size_t len = encode_column(&tst_plain, 1, s + i, n - i < TST_PART ? n - i : TST_PART, from ? &f.from : NULL, b, a, room);
         if (!len || cap < 5 || at > cap - 5 || len > cap - 5 - at) { at = 0; break; }
         at += put_num(out + at, len);
@@ -207,7 +239,7 @@ int tst_decode_parts(const uint8_t *in, size_t inlen, double *out, size_t n, tsj
     size_t at = 0;
     for (size_t i = 0; i < n; i += TST_PART) {
         uint64_t len;
-        later_t f = {{from ? from->left : 0, left_later, from && from->wait ? later_wait : NULL, from && from->tell ? later_tell : NULL}, from, i};
+        later_t f = {{from ? from->left : 0, left_later, from && from->wait ? later_wait : NULL, from && from->tell ? later_tell : NULL, NULL}, from, i};
         if (get_num(in, inlen, &at, &len) || len > inlen - at) return -1;
         if (decode_column(&tst_plain, in + at, (size_t)len, out + i, n - i < TST_PART ? n - i : TST_PART, from ? &f.from : NULL)) return -1;
         at += (size_t)len;
@@ -232,7 +264,7 @@ static void *encode_groups(void *arg) {
         }
         size_t used = 0;
         for (int c = 0; c < k; c++) {
-            left_t f = {{first + c, left_of, NULL, NULL}, j, col, rows, 0, first};
+            left_t f = {{first + c, left_of, NULL, NULL, seen_of}, j, col, rows, 0, first};
             size_t len = encode_column(j->by, j->by->parts != 0, col + (size_t)c * rows, rows_of(j->n, j->cols, first + c), &f.from, other, buf + used, room);
             if (!len) { spoil(j); break; }
             j->len[first + c] = len;
@@ -240,6 +272,7 @@ static void *encode_groups(void *arg) {
         }
         if (!(j->part[g] = malloc(used + 1))) { spoil(j); break; }
         memcpy(j->part[g], buf, used);
+        forget_up_to(j, g);
     }
     free(col); free(buf); free(other);
     return NULL;
@@ -253,7 +286,7 @@ static void *decode_groups(void *arg) {
     for (int g; (g = take(j)) >= 0; ) {
         int first = g * j->width, k = j->cols - first < j->width ? j->cols - first : j->width;
         for (int c = 0; c < k; c++) {
-            left_t f = {{first + c, left_of, j->abreast ? left_wait : NULL, j->abreast ? left_tell : NULL}, j, col, rows, 0, first};
+            left_t f = {{first + c, left_of, j->abreast ? left_wait : NULL, j->abreast ? left_tell : NULL, NULL}, j, col, rows, 0, first};
             if (decode_column(j->by, j->at[first + c], j->len[first + c], col + (size_t)c * rows,
                               rows_of(j->n, j->cols, first + c), &f.from)) {
                 spoil(j); goto done;
@@ -301,7 +334,9 @@ size_t tst_encode(const tst_coder_t *by, const double *s, size_t n, int cols,
     uint8_t *head = malloc(8 + 5 * (size_t)cols);
     j.len = calloc((size_t)cols, sizeof *j.len);
     j.part = calloc((size_t)j.ngroups, sizeof *j.part);
-    if (head && j.len && j.part && run(&j, encode_groups, threads) == 0) {
+    j.seen = calloc((size_t)cols, sizeof *j.seen);
+    j.over = calloc((size_t)j.ngroups, 1);
+    if (head && j.len && j.part && j.seen && j.over && run(&j, encode_groups, threads) == 0) {
         size_t h = 0, all = 0;
         h += put_num(head + h, (uint64_t)cols);
         for (int c = 0; c < cols; c++) { h += put_num(head + h, j.len[c]); all += j.len[c]; }
@@ -317,7 +352,8 @@ size_t tst_encode(const tst_coder_t *by, const double *s, size_t n, int cols,
         }
     }
     if (j.part) for (int g = 0; g < j.ngroups; g++) free(j.part[g]);
-    free(j.part); free(j.len); free(head);
+    if (j.seen) for (int c = 0; c < cols; c++) tsj_forget(j.seen[c]);
+    free(j.seen); free(j.over); free(j.part); free(j.len); free(head);
     return r;
 }
 
@@ -376,9 +412,16 @@ static inline int64_t order_of(double v) {
 
 /* Bits a number, with the data taken as rows of p. The columns looked at are
  * spread over the row, and where each starts is spread over the part. p is a
- * multiple of q, and the columns are those that q alone would have picked. */
-static double try_cols(const tst_part_t *part, int nparts, int p, int q, double *col, uint8_t *buf, size_t room) {
-    size_t bytes = 0, got = 0;
+ * multiple of q, and the columns are those that q alone would have picked. More
+ * than `most` is NONE: whether it is enough more does not take all of them. */
+#define NONE 1e9
+static double try_cols(const tst_part_t *part, int nparts, int p, int q, double most, double *col, uint8_t *buf, size_t room) {
+    size_t bytes = 0, got = 0, all = 0;
+    for (int i = 0; i < nparts; i++) {
+        size_t rows = part[i].n / (size_t)p;
+        int k = STREAMS / nparts;
+        all += (rows < STREAM ? rows : STREAM) * (size_t)(q > 1 && k > q ? q : k);
+    }
     for (int i = 0; i < nparts; i++) {
         size_t rows = part[i].n / (size_t)p;
         size_t take = rows < STREAM ? rows : STREAM;
@@ -390,6 +433,7 @@ static double try_cols(const tst_part_t *part, int nparts, int p, int q, double 
             for (size_t r = 0; r < take; r++) col[r] = s[r * (size_t)p];
             bytes += ts_encode_f64(col, take, buf, room);
             got += take;
+            if (8.0 * (double)bytes > most * (double)all) return NONE;
         }
     }
     return got ? 8.0 * (double)bytes / (double)got : 64;
@@ -445,12 +489,18 @@ int tst_columns(const tst_part_t *part, int nparts) {
         if (!seen) cand[nc++] = p;
     }
     if (!nc) goto done;
-    double bits = try_cols(part, nparts, 1, 1, col, buf, room) * 0.97;
-    for (int c = nc - 1; c >= 0; c--) {              /* fewest columns first */
+    /* No table at all is mostly far worse than the first of them. */
+    double b = try_cols(part, nparts, cand[nc - 1], cand[nc - 1], NONE, col, buf, room);
+    double bits = try_cols(part, nparts, 1, 1, b / 0.96, col, buf, room) * 0.97;
+    int own = 1;                                     /* bits are of columns picked for `best` */
+    if (b < bits * 0.995) { bits = b; best = cand[nc - 1]; }
+    for (int c = nc - 2; c >= 0; c--) {              /* fewest columns first */
         int again = best > 1 && cand[c] % best == 0;       /* the same table, two rows as one? */
-        double b = try_cols(part, nparts, cand[c], again ? best : cand[c], col, buf, room);
-        if (again) bits = try_cols(part, nparts, best, best, col, buf, room);
-        if (b < bits * (again ? 0.98 : 0.995)) { bits = b; best = cand[c]; }
+        if (again && !own) bits = try_cols(part, nparts, best, best, NONE, col, buf, room);
+        const double most = bits * (again ? 0.98 : 0.995);
+        b = try_cols(part, nparts, cand[c], again ? best : cand[c], most, col, buf, room);
+        if (b < most) { bits = b; best = cand[c]; own = !again; }
+        else if (again) own = 1;
     }
 done:
     free(near); free(order); free(apart); free(col); free(buf);

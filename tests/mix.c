@@ -75,7 +75,7 @@ int main(int argc, char **argv) {
         fclose(f);
         for (size_t c = 0; c < k; c++) for (int lone = 0; lone < (c ? 2 : 1); lone++) {
             const double *s = col + c * ROWS;
-            left_t l = {{(int)c, left_of, NULL, NULL}, col, ROWS};
+            left_t l = {{(int)c, left_of, NULL, NULL, NULL}, col, ROWS};
             tsj_from_t *from = lone ? NULL : &l.from;
             tsg_column_t *t = tsg_take(s, n);
             size_t some = 0;

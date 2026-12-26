@@ -25,6 +25,7 @@
  * removes the 1024-bit code-length table that every block used to carry.
  */
 #include "codec_ts.h"
+#include "cm.h"
 #include "rangecoder.h"
 #include "ts_grid.h"
 #include "ts_table.h"
@@ -67,7 +68,7 @@ static inline int scale_fits(double v, double scale, int64_t *out) {
     if (!(v == v) || v > 1e300 || v < -1e300) return 0;   /* NaN or infinity */
     double x = v * scale;
     if (!(x >= -4.5e18 && x <= 4.5e18)) return 0;
-    int64_t r = (int64_t)llround(x);
+    int64_t r = x > -4e15 && x < 4e15 ? (int64_t)(x < 0 ? x - 0.5 : x + 0.5) : (int64_t)llround(x);
     if ((double)r / scale != v) return 0;
     if (r == 0 && signbit(v)) return 0;     /* -0.0 equals 0.0, yet is not it */
     *out = r;
@@ -89,17 +90,16 @@ static inline int scale_fits(double v, double scale, int64_t *out) {
 static int detect_scale(const double *s, size_t n, int64_t *q, uint8_t *exc,
                         int *k_out, size_t *nexc_out) {
     int best_k = -1;
-    size_t best_fails = 0;
-    for (int k = 0; k < 8; k++) {
+    size_t best_fails = n / 4 + 1;                 /* as many are too many */
+    for (int k = 0; k < 8 && best_fails; k++) {
         double scale = POW10[k];
         size_t fails = 0;
         int64_t r;
-        for (size_t i = 0; i < n; i++)
+        for (size_t i = 0; i < n && fails < best_fails; i++)
             if (!scale_fits(s[i], scale, &r)) fails++;
-        if (fails == 0) { best_k = k; best_fails = 0; break; }
-        if (best_k < 0 || fails < best_fails) { best_k = k; best_fails = fails; }
+        if (fails < best_fails) { best_k = k; best_fails = fails; }
     }
-    if (best_k < 0 || best_fails * 4 > n) return 0;
+    if (best_k < 0) return 0;
 
     double scale = POW10[best_k];
     int64_t prev = 0, r;
@@ -129,9 +129,9 @@ double ts_from_int(int64_t q, int k) { return (double)q / POW10[k]; }
  * entropy alone cannot see what the context model does with long zero runs, so
  * it undervalued the mode that produces them. The cruder estimate happens to
  * lean the right way. */
-static uint64_t stream_cost(const int64_t *m, size_t n, int stride, int dod) {
+CM_BITS static uint64_t stream_cost(const int64_t *m, size_t n, int stride, int dod, uint64_t most) {
     uint64_t cost = 0;
-    for (size_t i = (size_t)stride; i < n; i++) {
+    for (size_t i = (size_t)stride; i < n && cost < most; i++) {
         int64_t d = wsub(m[i], m[i - stride]);
         int64_t res = d;
         if (dod) {
@@ -176,7 +176,8 @@ static uint64_t get_bits(rc_dec_t *d, int n) {
 
 /* ---------------- encode ---------------- */
 
-size_t ts_encode_v1(const double *samples, size_t n, uint8_t *out, size_t cap) {
+/* 0 also if it takes more than `most` bytes. */
+static size_t encode_v1(const double *samples, size_t n, uint8_t *out, size_t cap, size_t most) {
     if (cap < 2) return 0;
     if (n == 0) { out[0] = 0; return 1; }
 
@@ -197,11 +198,13 @@ size_t ts_encode_v1(const double *samples, size_t n, uint8_t *out, size_t cap) {
     if (is_int) {
         int best_stride = 1, best_dod = 0;
         uint64_t best = UINT64_MAX;
+        /* with something to beat, which is hardly ever done, a part will do */
+        size_t len = most < cap && n > 8192 ? 8192 : n, from = (n - len) / 2;
         for (int si = 0; si < TS_NSTRIDE; si++) {
             int s = ts_strides[si];
-            if ((size_t)s * 2 >= n) break;
+            if ((size_t)s * 2 >= len) break;
             for (int dod = 0; dod < 2; dod++) {
-                uint64_t c = stream_cost(q, n, s, dod);
+                uint64_t c = stream_cost(q + from, len, s, dod, best);
                 if (c < best) { best = c; best_stride = s; best_dod = dod; }
             }
         }
@@ -229,7 +232,7 @@ size_t ts_encode_v1(const double *samples, size_t n, uint8_t *out, size_t cap) {
         }
 
         int prev_buck = 0;
-        for (size_t i = seed; i < n; i++) {
+        for (size_t i = seed; i < n && e.pos <= most; i++) {
             if (has_exc) {
                 rc_encode_bit(&e, &m->is_exc[prev_exc], exc[i]);
                 if (exc[i]) { put_exception(&e, m, samples[i]); prev_exc = 1; continue; }
@@ -268,7 +271,7 @@ size_t ts_encode_v1(const double *samples, size_t n, uint8_t *out, size_t cap) {
         rc_encode_direct(&e, (uint32_t)(prev & 0xFFFFFFFFu), 32);
 
         int prev_lead = -1, prev_trail = 0;
-        for (size_t i = 1; i < n; i++) {
+        for (size_t i = 1; i < n && e.pos <= most; i++) {
             uint64_t cur = f64_bits(samples[i]);
             uint64_t x = prev ^ cur;
             prev = cur;
@@ -300,14 +303,18 @@ size_t ts_encode_v1(const double *samples, size_t n, uint8_t *out, size_t cap) {
     size_t comp = rc_enc_flush(&e);
     free(m); free(q); free(exc);
 
-    if (comp == 0 || comp + 1 >= n * 8 + 1) {
+    if (comp == 0 || comp > most || comp + 1 >= n * 8 + 1) {
         /* raw fallback keeps expansion bounded on data that models badly */
-        if (cap < n * 8 + 1) return 0;
+        if (cap < n * 8 + 1 || n * 8 + 1 > most) return 0;
         out[0] = 0;
         memcpy(out + 1, samples, n * 8);
         return n * 8 + 1;
     }
     return comp + 1;
+}
+
+size_t ts_encode_v1(const double *samples, size_t n, uint8_t *out, size_t cap) {
+    return encode_v1(samples, n, out, cap, (size_t)-1);
 }
 
 /* What v1 would come to is guessed from a short stretch or two; only when that is
@@ -324,13 +331,13 @@ static size_t encode_column(const double *samples, size_t n, tsg_column_t *c, si
     int try_v1 = !len || n <= 4096;
     if (!try_v1) {
         const double close = 1.1 * (double)len / (double)n * GUESS;
-        double part = (double)ts_encode_v1(samples + n / 4, GUESS, b, room);
-        if (part < 1.3 * close) {                      /* a second opinion */
-            part += (double)ts_encode_v1(samples + n / 4 * 3 - GUESS, GUESS, b, room);
-            try_v1 = part < 2 * close;
+        double part = (double)encode_v1(samples + n / 4, GUESS, b, room, (size_t)(1.3 * close) + 1), more;
+        if (part > 0 && part < 1.3 * close) {          /* a second opinion */
+            more = (double)encode_v1(samples + n / 4 * 3 - GUESS, GUESS, b, room, (size_t)(2 * close - part) + 1);
+            try_v1 = more > 0 && part + more < 2 * close;
         }
     }
-    if (try_v1) old = ts_encode_v1(samples, n, b, room);
+    if (try_v1) old = encode_v1(samples, n, b, room, len ? len : (size_t)-1);
     if (old && old <= cap && (!len || old < len)) { memcpy(out, b, old); len = old; }
     free(b);
     return len;
