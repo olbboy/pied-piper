@@ -1,0 +1,101 @@
+#!/bin/sh
+# test-ts.sh — columns of doubles: every kind of step, holes, archives of before.
+# Run from the repo root (make test).
+set -e
+
+PP=${PP:-./pp}
+TD="$(mktemp -d)"
+trap 'rm -rf "$TD"' EXIT
+PASS=0
+ok()   { PASS=$((PASS+1)); echo "ok: $1"; }
+fail() { echo "FAIL: $1"; exit 1; }
+JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
+size() { wc -c < "$1" | tr -d ' '; }
+
+mkdir "$TD/in" "$TD/small"
+python3 tests/gen_ts.py "$TD/in"
+python3 tests/gen_ts.py "$TD/small" small
+
+cat > "$TD/rt.sh" <<'EOF'
+f=$2; b=$3/rt-$(basename "$f" .f64)
+$1 c -q -t 1 --no-verify -k ts "$f" "$b.pp" && $1 d -q -t 1 "$b.pp" "$b.out" && cmp -s "$f" "$b.out" || { echo "$f"; exit 1; }
+[ "$(wc -c < "$b.pp")" -le $(($(wc -c < "$f") + 64)) ] || { echo "$f grew"; exit 1; }
+rm -f "$b.out"
+EOF
+find "$TD/in" -name '*.f64' | sort | xargs -P "$JOBS" -I{} sh "$TD/rt.sh" "$PP" {} "$TD" || fail "round trip"
+ok "$(ls "$TD/in" | wc -l | tr -d ' ') columns come back bit for bit"
+
+# the same counts under every kind of step cost what they cost as plain decimals
+base=$(size "$TD/rt-decimals.pp")
+for f in step-600 step-ratio step-rounded step-shifted float32; do
+    n=$(size "$TD/rt-$f.pp")
+    [ $((n * 100)) -le $((base * 103)) ] || fail "$f: $n bytes, $base as decimals"
+done
+ok "a hidden step is found: 1/600, 110/273, rounded, shifted, or in float32"
+[ "$(size "$TD/rt-few-levels.pp")" -le 40000 ] || fail "few-levels: $(size "$TD/rt-few-levels.pp") bytes"
+[ "$(size "$TD/rt-holes.pp")" -le $((base * 90 / 100)) ] || fail "holes: $(size "$TD/rt-holes.pp") bytes"
+ok "few different steps are listed, and holes cost less than numbers"
+for f in one-empty one-zero one-minus-zero one-same clock; do
+    [ "$(size "$TD/rt-$f.pp")" -le 110 ] || fail "$f: $(size "$TD/rt-$f.pp") bytes"
+done
+[ "$(size "$TD/rt-one-empty.pp")" -le 100 ] && [ "$(size "$TD/rt-one-same.pp")" -le 100 ] || fail "a column of one value"
+ok "a column of nothing, or of one value, is under 100 bytes"
+
+# archives written before ts_grid.c
+base64 -d < tests/ts-v1.b64 > "$TD/v1.tar" && (cd "$TD" && gzip -dc v1.tar | tar xf -)
+for f in decimals holes noise; do
+    $PP d -q "$TD/v1/$f.pp" "$TD/o" && cmp -s "$TD/v1/$f.f64" "$TD/o" || fail "old archive $f"
+done
+ok "archives of the first version are read"
+
+for f in step-600 few-levels rows-with-holes changes; do
+    $PP c -q -t 1 -k ts "$TD/in/$f.f64" "$TD/a.pp"; $PP c -q -t 4 -k ts "$TD/in/$f.f64" "$TD/b.pp"
+    cmp -s "$TD/a.pp" "$TD/b.pp" || fail "archive depends on the number of threads"
+done
+$PP c -t 1 -k ts "$TD/in/holes.f64" "$TD/a.pp" 2>&1 | grep -q verified || fail "ts does not read back what it wrote"
+ok "same archive on any number of threads, read back before it counts"
+
+# --- a damaged archive never comes back as a wrong file ---
+python3 - "$PP" "$TD" <<'EOF' || fail "damage accepted"
+import os, random, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+pp, td = sys.argv[1:]
+r = random.Random(3)
+jobs = []
+for name in ("step-600", "step-rounded", "few-levels", "float32", "bad-values", "rows-with-holes", "one-same"):
+    arc, src = td + "/x.pp", td + "/small/" + name + ".f64"
+    orig = open(src, "rb").read()
+    subprocess.run([pp, "c", "-q", "-k", "ts", src, arc], check=True)
+    good = open(arc, "rb").read()
+    assert good[40] in (2, 3) or name == "bad-values", name
+    for i in range(48):
+        d = bytearray(good)
+        if i % 4 == 3:
+            d = d[:r.randrange(36, len(d))]
+        else:
+            d[r.randrange(36, min(len(d), 70)) if i % 4 else r.randrange(len(d))] ^= 1 << r.randrange(8)
+        jobs.append((len(jobs), name, bytes(d), orig))
+
+
+def attempt(job):
+    n, name, d, orig = job
+    src, dst = "%s/y%d.pp" % (td, n), "%s/y%d.out" % (td, n)
+    open(src, "wb").write(d)
+    rc = subprocess.run([pp, "d", "-q", "-t", "1", src, dst], capture_output=True).returncode
+    if rc not in (0, 1):
+        return "%s: exit %d" % (name, rc)
+    if rc == 0 and open(dst, "rb").read() != orig:
+        return "%s: wrong output" % name
+    return rc
+
+
+with ThreadPoolExecutor(os.cpu_count()) as pool:
+    results = list(pool.map(attempt, jobs))
+for x in results:
+    if isinstance(x, str):
+        sys.exit(x)
+print("   %d of %d damaged archives refused, the rest restored exactly" % (sum(results), len(jobs)))
+EOF
+ok "damage never yields wrong output"
+
+echo "ALL $PASS TS TESTS PASSED"

@@ -39,6 +39,7 @@ size_t bm_encode(int codec, const uint8_t *in, size_t n, const vid_geom_t *g,
     switch (codec) {
     case CODEC_TS:
         TRY(M_TS, ts_encode_f64((const double *)(const void *)in, n / 8, to, room));
+        TRY(M_TS, ts_encode_v1((const double *)(const void *)in, n / 8, to, room));
         TRY(M_TSX, tsx_encode_f64((const double *)(const void *)in, n / 8, to, room));
         /* not decimal underneath: bytes with a period of eight, then */
         if (stored || r.best[0] != M_TSX) TRY(M_CM, cmc_encode(in, n, to, room));

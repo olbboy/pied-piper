@@ -195,6 +195,11 @@ static int wave_run(wave_t *w, void *(*fn)(void *)) {
     pthread_t th[MAX_THREADS];
     warg_t args[MAX_THREADS];
     int n = w->nthreads < w->nslots ? w->nthreads : w->nslots;
+    if (n == 1) {                       /* nothing to run beside */
+        args[0].w = w; args[0].tid = 0;
+        fn(&args[0]);
+        return w->error ? -1 : 0;
+    }
     for (int t = 0; t < n; t++) {
         args[t].w = w; args[t].tid = t;
         if (pthread_create(&th[t], NULL, fn, &args[t]) != 0) { n = t; break; }
@@ -581,7 +586,7 @@ static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
     free(table);
     wave_free(&w);
 
-    int verify = o->verify < 0 ? max : o->verify;
+    int verify = o->verify < 0 ? max || codec == CODEC_TS : o->verify;
     if (verify && read_archive(outp, NULL, inp, nthreads, 1, "v") != 0) {
         fprintf(stderr, "pp: %s did not read back as %s, removed. Please report this.\n",
                 outp, inp);
@@ -867,7 +872,7 @@ static void usage(void) {
         "       (fmt = 420 | 422 | 444 | mono; omit for Y4M, which self-describes)\n"
         "  -t   worker threads (default: online CPU count, max %d)\n"
         "  --verify     read the archive back and compare before reporting success\n"
-        "               (always on for -x, mp3, jpg and zip unless --no-verify)\n"
+        "               (always on for ts, -x, mp3, jpg and zip unless --no-verify)\n"
         "  -q   quiet\n"
         "\n"
         "streaming: peak RAM is O(threads x block size), independent of file size.\n"

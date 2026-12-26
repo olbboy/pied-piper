@@ -13,6 +13,10 @@
  *   coding   magnitude bucket through an adaptive binary range coder, with the
  *            previous bucket as context, then the bits under the leading one
  *
+ * That was the first version. ts_grid.c looks further, for steps that are no
+ * decimals and rounding on top of them, and is what a block is written with
+ * unless the way above looks like the smaller one.
+ *
  * XOR mode is the Gorilla scheme, for data that is not decimal-quantised.
  *
  * The range coder replaced canonical Huffman here for the same reasons it did
@@ -22,6 +26,7 @@
  */
 #include "codec_ts.h"
 #include "rangecoder.h"
+#include "ts_grid.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -170,7 +175,7 @@ static uint64_t get_bits(rc_dec_t *d, int n) {
 
 /* ---------------- encode ---------------- */
 
-size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) {
+size_t ts_encode_v1(const double *samples, size_t n, uint8_t *out, size_t cap) {
     if (cap < 2) return 0;
     if (n == 0) { out[0] = 0; return 1; }
 
@@ -304,6 +309,28 @@ size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) 
     return comp + 1;
 }
 
+/* What v1 would come to is guessed from two short stretches; only when that is
+ * close does it get to try the whole block. */
+#define GUESS 1024
+
+size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) {
+    size_t len = n ? tsg_encode(samples, n, out, cap) : 0, old = 0;
+    if (len && len < 32) return len;
+    size_t room = ts_max_comp_size(n);
+    uint8_t *b = malloc(room);
+    if (!b) return len;
+    int try_v1 = !len || n <= 4096;
+    if (!try_v1) {
+        size_t part = ts_encode_v1(samples + n / 4, GUESS, b, room);
+        part += ts_encode_v1(samples + n / 4 * 3 - GUESS, GUESS, b, room);
+        try_v1 = (double)part * (double)n / (2 * GUESS) < 1.1 * (double)len;
+    }
+    if (try_v1) old = ts_encode_v1(samples, n, b, room);
+    if (old && old <= cap && (!len || old < len)) { memcpy(out, b, old); len = old; }
+    free(b);
+    return len;
+}
+
 /* ---------------- decode ---------------- */
 
 int ts_decode_f64(const uint8_t *in, size_t inlen, double *out, size_t n) {
@@ -315,7 +342,7 @@ int ts_decode_f64(const uint8_t *in, size_t inlen, double *out, size_t n) {
         memcpy(out, in + 1, n * 8);
         return 0;
     }
-    if (in[0] != 1) return -1;
+    if (in[0] != 1) return tsg_decode(in, inlen, out, n);
 
     ts_model_t *m = malloc(sizeof *m);
     if (!m) return -1;

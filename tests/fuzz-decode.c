@@ -1,14 +1,15 @@
 /* fuzz-decode.c — hands damaged version 3 blocks to the decoder.
  *
- * usage: fuzz-decode <rounds> <ts|lz|mp3|zip|WxH> <file> [<codec> <file> ...]
+ * usage: fuzz-decode <rounds> <ts|ts1|lz|mp3|zip|WxH> <file> [<codec> <file> ...]
  *
- * For each file: the block must round-trip, and then `rounds` damaged copies of
+ * ts1 is ts without -x, behind the same method byte. For each file: the block must round-trip, and then `rounds` damaged copies of
  * it (flipped bits, cut ends, random stretches, a wrong method byte) must each
  * come back as an error or as some output of the right length. Which of the two
  * is the CRC's business; what this looks for is a crash, a hang, or a read or
  * write outside a buffer, so build it with -fsanitize=address,undefined. Every
  * buffer is allocated at its exact size for the same reason. */
 #include "../src/block_max.h"
+#include "../src/codec_ts.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,7 +24,7 @@ int main(int argc, char **argv) {
     for (int a = 2; a + 1 < argc; a += 2) {
         const char *k = argv[a];
         vid_geom_t g = {0, 0, 0, 0};
-        int codec = !strcmp(k, "ts") ? CODEC_TS : !strcmp(k, "lz") ? CODEC_LZ
+        int codec = !strcmp(k, "ts") || !strcmp(k, "ts1") ? CODEC_TS : !strcmp(k, "lz") ? CODEC_LZ
                   : !strcmp(k, "mp3") ? CODEC_MP3 : !strcmp(k, "zip") ? CODEC_ZIP : CODEC_VID;
         FILE *f = fopen(argv[a + 1], "rb");
         if (!f) { perror(argv[a + 1]); return 2; }
@@ -38,12 +39,16 @@ int main(int argc, char **argv) {
             n -= n % fb;
         }
         if (codec == CODEC_TS) n -= n % 8;
-        uint8_t *in = malloc(n), *enc = malloc(n + 1), *out = malloc(n);
+        uint8_t *in = malloc(n), *enc = malloc(n * 2 + 300), *out = malloc(n);
         if (!in || !enc || !out || fread(in, 1, n, f) != n) return 2;
         fclose(f);
         vid_scratch_t vs;
         if (codec == CODEC_VID && vid_scratch_init(&vs, n, fb, 0)) return 2;
-        size_t c = bm_encode(codec, in, n, &g, &vs, enc, n + 1);
+        size_t c;
+        if (!strcmp(k, "ts1")) {
+            enc[0] = 1;
+            c = 1 + ts_encode_f64((const double *)(void *)in, n / 8, enc + 1, n * 2 + 299);
+        } else c = bm_encode(codec, in, n, &g, &vs, enc, n + 1);
         if (codec == CODEC_VID) vid_scratch_free(&vs);
         if (!c || bm_decode(codec, enc, c, out, n, &g) || memcmp(in, out, n)) {
             fprintf(stderr, "FAIL: %s does not round-trip\n", argv[a + 1]);
