@@ -1,6 +1,6 @@
 # Đề xuất: cải tiến `ts` theo ba giai đoạn
 
-Ngày: 2026-12-25. **Trạng thái: chờ duyệt. Chưa có dòng mã `ts` nào được viết.**
+Ngày: 2026-12-25. **Trạng thái: giai đoạn 1 xong ngày 26/12/2026, đạt cả các mốc ([báo cáo](reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)). Giai đoạn 2 và 3 chờ duyệt.**
 
 ## Tóm tắt
 
@@ -142,5 +142,9 @@ Mỗi cột lấy tối đa 200.000 giá trị. Các cột chữ bị bỏ. Pcod
 
 ## Cần bạn quyết định
 
-1. Duyệt giai đoạn 1 ngay, còn giai đoạn 2 và 3 quyết định khi có số của giai đoạn trước. **Tôi đề xuất cách này.**
-2. Hoặc duyệt cả ba, tôi tự dừng ở mỗi điểm dừng.
+Có làm giai đoạn 2 không, và nếu có thì tới đâu:
+
+1. **Chỉ tách bảng gộp ra từng cột. Tôi đề xuất cách này.** Phần lãi đã đo được: bảng gộp hiện lớn gấp 2,6 lần nén từng cột.
+2. Tách cột rồi thử cả phần đoán chéo, dừng nếu lãi dưới 3% trên tập A.
+
+Tập B đã đo một lần. Vì chưa chỉnh gì theo nó nên giai đoạn 2 còn dùng lại được.

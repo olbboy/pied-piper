@@ -10,15 +10,36 @@ CLI `pp` nén/giải nén lossless, viết bằng C99 thuần, không phụ thu�
 
 | Codec | Dữ liệu mục tiêu | Kỹ thuật |
 |---|---|---|
-| `ts` | Chuỗi float64 time-series (telemetry BESS/EMS/SCADA) | Decimal detection → scale int64 → **dò stride cột** → delta hoặc delta-of-delta (chọn theo bit cost đo được) → zigzag → range coder thích ứng với cờ zero riêng và context theo residual trước; fallback XOR kiểu Gorilla cho dữ liệu không decimal |
+| `ts` | Chuỗi float64 time-series (telemetry BESS/EMS/SCADA) | **Tìm lưới**: giá trị là số đếm nhân một bước (thập phân, phân số như 1/600, số thực bất kỳ, hoặc float32) cộng phần làm tròn → **dò stride cột** → đoán số đếm bằng một trong 8 công thức → range coder thích ứng. Chi tiết ở [mục dưới](#codec-ts-tìm-lưới). Cách cũ (scale int64, hoặc XOR kiểu Gorilla) vẫn được dùng khi nó nhỏ hơn |
 | `lz` | Byte tổng quát (text, binary) | LZSS hash-chain thích ứng, **optimal parsing** theo giá bit thật, rep-distance; token mã hóa bằng range coder nhị phân thích ứng với context kiểu LZMA (literal theo byte trước, length và distance qua cây 6 bit); fallback raw block cho dữ liệu không nén được |
 | `vid` | Video raw planar (Y4M hoặc raw YUV không header) | Mỗi frame chọn một trong ba chế độ theo bit cost đo được: dự đoán MED (LOCO-I/JPEG-LS), sai phân temporal, hoặc bù chuyển động 16×16; residual mã hóa bằng range coder nhị phân thích ứng qua 32 context, có zero-run |
+
+### Codec `ts`: tìm lưới
+
+Cảm biến gửi một số đếm. Khi tới file, số đó đã bị nhân, dời, làm tròn theo số chữ số rồi làm tròn lần nữa về 53 bit. `src/ts_grid.c` đi ngược lại, mỗi bước là một phép tính chính xác nên máy nào cũng ra giống nhau:
+
+```
+q = floor((n * mul + add) / 2^shift) + c      số nguyên đơn vị
+v = q / div   hoặc   q * div                  một lần làm tròn IEEE (thêm một lần về float32 nếu cần)
+v dời đi u số double liền kề
+```
+
+| Phần | Cách làm |
+|---|---|
+| Tìm bước | lấy mẫu 4.096 giá trị, thử số thập phân, ước chung, bước thực khớp bình phương tối thiểu, rồi phân số gần nhất (liên phân số); chọn theo số bit ước lượng |
+| `n` | trừ đi số đoán từ 1 tới 3 giá trị trước **cùng cột**; chu kỳ cột tới 16 |
+| `c`, `u` | phần sửa làm tròn; block không cần thì không ghi |
+| Ô trống, vô cực, số lạc hẳn | một luồng "có / không" riêng, và bảng 8 giá trị lạ gần nhất |
+| Ít hiệu số khác nhau | liệt kê tối đa 255 hiệu số hay gặp, rồi gọi bằng số thứ tự |
+| Cột không đổi hoặc trống | vài byte mỗi block |
+
+Byte đầu payload: 0 là thô, 1 là cách cũ, 2 là lưới, 3 là một giá trị duy nhất. `pp` cũ từ chối 2 và 3 bằng báo lỗi, còn `pp` mới đọc được mọi loại. `ts` mặc định tự giải lại và so sau khi nén; tắt bằng `--no-verify`.
 
 ## Hai điều "middle-out" mua được, và cái giá của nó
 
 Mọi block (512KB ts / 1MB lz) được nén với **zero context** từ block bên cạnh. Nén và giải nén khởi động được ở mọi ranh giới block cùng lúc. Ba hệ quả đo được:
 
-Thứ nhất là thông lượng. Scaling 64MB telemetry: 792 MB/s một luồng lên 6.4–7.3 GB/s ở 16 luồng, output determinist theo mọi số luồng.
+Thứ nhất là thông lượng chia được cho nhiều luồng, output giống nhau ở mọi số luồng. Codec `ts`, 128 MB telemetry, máy ảo 4 nhân, đo ngày 26/12/2026: một luồng nén 69 MB/s (111 nếu bỏ tự kiểm) và giải 160 MB/s; bốn luồng nén 195 và giải 435 MB/s. Con số 792 MB/s một luồng từng ghi ở đây thuộc về một đời codec trước, không còn đúng.
 
 Thứ hai là random-access decode: giải nén một block bất kỳ không cần các block trước. Bảng size trong container chính là chỉ mục. gzip không làm được điều này.
 
@@ -36,6 +57,8 @@ Cái giá phải trả: không match xuyên block, nên dữ liệu có dư th�
 ## Kết quả benchmark (máy 18 nhân, macOS; Weissman: α=1, baseline gzip -6, đơn vị ms)
 
 ### Telemetry (codec ts)
+
+Bảng này đo bằng `ts` đời đầu. Số hiện nay ở [báo cáo 26/12/2026](../plans/reports/benchmark-261226-0400-pied-piper-ts-grid-report.md).
 
 | Corpus | Nguồn gốc | pp ratio | gzip | zstd -3 |
 |---|---|---:|---:|---:|
@@ -305,7 +328,8 @@ pied-piper/
 │   ├── huffman.h      # canonical Huffman dùng chung (ts và lz)
 │   ├── rangecoder.h   # range coder nhị phân thích ứng kiểu LZMA (vid)
 │   ├── y4m.h          # parse header Y4M và geometry raw
-│   ├── codec_ts.{h,c} # codec time-series (INT mode + XOR fallback)
+│   ├── codec_ts.{h,c} # codec time-series: chọn giữa lưới và cách cũ (INT + XOR)
+│   ├── ts_grid.{h,c}  # tìm lưới của cột, mã hoá số đếm
 │   ├── codec_lz.{h,c} # codec LZSS + length/distance entropy coding
 │   ├── codec_vid.{h,c}# codec video: MED/temporal/motion + context + range coder
 │   ├── block_max.{h,c}# chọn phương pháp cho từng block của container v3
@@ -315,6 +339,7 @@ pied-piper/
 ├── tests/
 │   ├── test-roundtrip.sh   # 27 test: edge case, mọi chroma, corruption sweep
 │   ├── test-max.sh         # 58 test cho -x, mp3, t, v, tự nhận codec
+│   ├── test-ts.sh          # 7 test cho ts: 45 cột đủ kiểu, archive đời cũ, archive bị phá
 │   ├── test-fuzz.sh, fuzz-decode.c   # phá bộ giải dưới ASan + UBSan
 │   └── test-heavy.sh       # 4GB round-trip + trần RSS
 └── bench/

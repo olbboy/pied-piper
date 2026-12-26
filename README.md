@@ -14,10 +14,10 @@ Bộ nén chuyên biệt khai thác được cấu trúc đó, nhưng thường 
 
 | Mục tiêu | Hiện trạng |
 |---|---|
-| Khôi phục đúng từng byte | 108 test đạt. 640 archive bị cố ý phá: không cái nào cho output sai |
-| File nhỏ hơn công cụ tốt nhất cho từng loại | Đạt trên tổng của 9 trong 10 nhóm đã đo; ở cảm biến thật còn thua OpenZL có huấn luyện |
-| Nhanh khi cần nhanh | Telemetry 792 MB/s một luồng, 6,4–7,3 GB/s ở 16 luồng (máy 18 nhân) |
-| RAM không tăng theo cỡ file | Codec `ts`: file 4 GB nén hết 36 MB, file 64 MB hết 33 MB |
+| Khôi phục đúng từng byte | 115 test đạt. 976 archive bị cố ý phá: không cái nào cho output sai |
+| File nhỏ hơn công cụ tốt nhất cho từng loại | Đạt trên tổng của cả 10 nhóm đã đo, bằng chế độ tốt nhất |
+| Nhanh khi cần nhanh | Codec `ts`, một luồng: nén 69 MB/s (111 nếu bỏ tự kiểm), giải 160 MB/s; 4 luồng: 195 và 435 MB/s |
+| RAM không tăng theo cỡ file | Codec `ts`, 4 luồng: file 2 GB nén hết 14 MB, file 128 MB hết 13 MB |
 | Ai cũng kiểm lại được | 127 file có SHA-256; gcc và clang cho archive trùng hash |
 
 Dung lượng tiết kiệm được, càng cao càng tốt:
@@ -31,26 +31,28 @@ Dung lượng tiết kiệm được, càng cao càng tốt:
 | MP3 của dx-audio, 10 file | 10,29% | **28,24%** | 26,78% (dx-audio V2) |
 | Byte tổng quát, 6 file | 73,03% | **81,80%** | 80,98% (`zpaq -m5`) |
 | Video quay thật, 2 clip | 85,49% | **90,87%** | 89,64% (x264 veryslow, lossless) |
-| Telemetry **tổng hợp**, 8 file | 89,72% | **90,54%** | 86,51% (`xz -9e`) |
+| Telemetry **tổng hợp**, 8 file | 89,99% | **90,54%** | 86,51% (`xz -9e`) |
 | CSV cảm biến **thật**, 6 file | 86,60% | **95,43%** | 93,90% (OpenZL có huấn luyện) |
-| Cảm biến **thật**, 12 bảng, nén từng cột | 89,07% | **91,79%** | 90,93% (Pcodec mức 12) ¹ |
+| Cảm biến **thật**, 12 bảng, nén từng cột | 92,17% | **92,92%** | 90,93% (Pcodec mức 12) ¹ |
 
-¹ OpenZL **có huấn luyện trước** còn nhỏ hơn `-x`: 92,45% so với 91,88%, tính trên 10 trong 12 bảng mà nó chạy xong.
+¹ OpenZL **có huấn luyện trước** chỉ chạy xong 10 trong 12 bảng. Trên 10 bảng đó nó đạt 92,45%, `-x` 93,36%, `pp` thường 92,27%.
 
-"Tốt nhất" là `-x`, hoặc codec riêng với MP3, JPEG và zip; ba loại này được nhận ra tự động. Số từng file ở báo cáo [JPEG và zip](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md) và báo cáo [các nhóm còn lại](plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md), báo cáo [cảm biến thật](plans/reports/benchmark-261225-2000-pied-piper-real-sensor-data-report.md) và báo cáo [CSV](plans/reports/benchmark-261225-2100-pied-piper-csv-codec-report.md).
+"Tốt nhất" là `-x`, hoặc codec riêng với MP3, JPEG và zip; ba loại này được nhận ra tự động. Số từng file ở báo cáo [JPEG và zip](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md) và báo cáo [các nhóm còn lại](plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md), báo cáo [cảm biến thật](plans/reports/benchmark-261225-2000-pied-piper-real-sensor-data-report.md), báo cáo [`ts` mới](plans/reports/benchmark-261226-0400-pied-piper-ts-grid-report.md) và báo cáo [CSV](plans/reports/benchmark-261225-2100-pied-piper-csv-codec-report.md).
 
 ## Giới hạn
 
 - **Chế độ tốt nhất rất chậm.** 0,13–0,9 MB/s mỗi luồng (telemetry 1,6–6 MB/s), giải nén chậm gần như nén, khoảng 80–180 MB RAM cho một luồng ở các file đã đo. Riêng `jpg` và `zip` giữ cả file trong bộ nhớ, tới 64 MB mỗi khối, nên file lớn tốn hơn nhiều. Với zip, tốc độ tính theo dữ liệu **đã bung**: docx 38 KB bung ra 917 KB mất 5 giây. Hợp với lưu trữ lâu dài, không hợp với dữ liệu nóng.
 - **JPEG nhỏ hơn Lepton nhưng chậm hơn khoảng 38 lần:** 0,21 so với 8 MB/s, một luồng, cả hai chiều. Ảnh cỡ 70 KB mất khoảng 0,35 giây.
-- **Với dữ liệu cảm biến thật, `pp` thường thua Pcodec** cả về dung lượng (lớn hơn 15%) lẫn tốc độ (giải chậm hơn khoảng 9 lần). Chỉ `-x` nhỏ hơn, và nó giải chậm hơn Pcodec khoảng 1.500 lần. Nên nén mỗi cột một file: gộp cả bảng vào một file `.f64` làm archive lớn gấp 2,4 lần.
-- **Nếu dữ liệu đang là CSV và cần nhỏ nhất, cứ để nguyên CSV rồi dùng `-x`.** Trên 5 file đo được cả hai dạng, cách này nhỏ hơn mọi cách nén các con số đã thử. CSV không có `-x` thì `pp` vẫn thua `xz` và `zstd -19`.
+- **Với dữ liệu cảm biến thật, `pp` nhỏ hơn Pcodec nhưng chậm hơn.** Nhỏ hơn 17,5% trên 12 bảng, nhưng chỉ 4,1% trên 9 bảng giữ riêng để kiểm; giải chậm hơn khoảng 10 lần, và còn thua ở 2 trên 21 bảng đó. Nên nén mỗi cột một file: gộp cả bảng vào một file `.f64` làm archive lớn gấp 2,6 lần.
+- **Nếu dữ liệu đang là CSV và cần nhỏ nhất, cứ để nguyên CSV rồi dùng `-x`.** Trên 5 file đo được cả hai dạng, tổng nhỏ hơn 12% so với cách tốt nhất nén các con số, dù ở 2 file thì lớn hơn 1–2%. CSV không có `-x` thì `pp` vẫn thua `xz` và `zstd -19`.
 - **Không thắng ở mọi file.** dx-audio V2 hơn 2,5% ở một bài nhạc, `zpaq` hơn ở một file lớn, x264 hơn sát nút ở một clip. paq8px và cmix chưa được so và nhiều khả năng còn nhỏ hơn.
 - **MP4 không nhỏ đi.** pp chưa có codec cho H.264. JPEG và zip lớn hơn 8 MB mặc định đi đường nhanh, vì chế độ này mất hơn nửa phút cho mỗi MB zip; muốn nhỏ thì thêm `-k jpg` hoặc `-k zip`.
 - **Video thường thua ở vài loại cảnh.** Không có `-x` thì x264 lossless vẫn nhỏ hơn ở cảnh tĩnh và ảnh chụp chi tiết.
 - **Trùng lặp tầm xa bị bỏ lỡ** vì mỗi block được nén độc lập. Đây là đánh đổi có chủ ý.
 - **File `.pp` lạ vẫn cần cẩn thận.** Mọi bộ giải đã qua fuzz theo độ phủ và không còn lỗi bộ nhớ nào được biết, nhưng chưa ai bên ngoài kiểm độc lập. File độc vẫn có thể bắt máy chạy rất lâu, nên hãy đặt giới hạn thời gian và RAM.
 - **`-x`, `mp3`, `jpg` và `zip` mới chỉ thử trên Linux x86-64.** Chưa kiểm trên ARM hay macOS.
+
+> **Archive `ts` tạo từ ngày 26/12/2026 cần `pp` mới để giải.** Bản cũ báo block hỏng. Chiều ngược lại vẫn đọc được.
 
 > Nếu có archive `ts` tạo bằng bản cũ hơn bản này, hãy kiểm bằng `pp t` khi còn giữ file gốc. Hai lỗi đã sửa ngày 25/12/2026 từng khiến archive không giải được: cột timestamp micro giây bị ngắt từ 6 giờ trở lên, và cột số thập phân có giá trị −0,0 (tìm ra trên dữ liệu cảm biến thật).
 
@@ -78,12 +80,12 @@ Y4M, MP3, JPEG, zip, gzip và PNG được nhận ra theo nội dung, `.f64` the
 ./pp c -g 1920x1080 raw.yuv out.pp
 ```
 
-`-x`, `mp3`, `jpg` và `zip` đọc lại archive từ đĩa rồi so với bản gốc trước khi báo thành công.
+`ts`, `-x`, `mp3`, `jpg` và `zip` đọc lại archive từ đĩa rồi so với bản gốc trước khi báo thành công.
 
 | Lệnh | Việc |
 |---|---|
-| `make test` | 108 test khôi phục, có cả archive bị phá |
-| `make test-san` | chạy lại cả 108 test trên bản dừng ngay ở mọi truy cập sai hay phép tính không xác định |
+| `make test` | 115 test khôi phục, có cả archive bị phá |
+| `make test-san` | chạy lại cả 115 test trên bản dừng ngay ở mọi truy cập sai hay phép tính không xác định |
 | `make test-fuzz` | phá bộ giải dưới ASan và UBSan |
 | `make fuzz` | fuzz theo độ phủ bằng libFuzzer, cần clang |
 | `make test-heavy` | file 4 GB với trần RAM 500 MB |
@@ -100,7 +102,7 @@ Không block nào cần block bên cạnh. Nhờ vậy nén và giải chia đư
 
 | Codec | Dữ liệu | Ý tưởng chính |
 |---|---|---|
-| `ts` | float64 theo thời gian | đổi về số nguyên, tự dò số cột, mã hoá hiệu |
+| `ts` | float64 theo thời gian | tìm số đếm gốc của cảm biến và bước nhân của nó, tự dò số cột, mã hoá hiệu |
 | `lz` | byte bất kỳ | tìm chuỗi lặp, chọn đường rẻ nhất theo giá bit thật |
 | `vid` | video thô | đoán điểm ảnh từ lân cận, khung trước, hoặc bù chuyển động |
 | `mp3` | MP3 | tháo lớp Huffman, đoán hệ số bằng cách kéo dài tín hiệu âm thanh và tìm đoạn nhạc giống |

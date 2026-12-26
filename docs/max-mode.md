@@ -12,7 +12,7 @@ Mã được viết mới hoàn toàn. dx-audio và packMP3 dùng LGPL, nên kh�
 | `pp c -x` | khoảng 0,2–0,9 MB/s (telemetry 1,6–6), **giải nén chậm gần như nén** | lưu trữ lâu dài, đọc lại hiếm |
 | `pp c file.mp3` | khoảng 0,14 MB/s cả hai chiều | file MP3, được nhận ra theo nội dung |
 
-Không có `-x` thì codec `ts`, `lz` và `vid` vẫn ghi container v2, giống bản trước từng byte.
+Không có `-x` thì codec `ts`, `lz` và `vid` vẫn ghi container v2. Riêng `ts` đã đổi cách ghi block từ 26/12/2026: `pp` cũ báo block hỏng khi gặp archive mới, còn archive cũ vẫn đọc được.
 
 Tương tự với `pp c anh.jpg` và `pp c tailieu.docx`: khoảng 0,2 MB/s với JPEG (Lepton khoảng 8 MB/s), còn với zip là khoảng 0,1 MB/s tính theo dữ liệu đã bung. File trên 8 MB không được tự chọn hai codec này; `pp` in một dòng nhắc và dùng `lz`.
 

@@ -48,11 +48,11 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 
 **Mốc:** có dữ liệu thật, tải lại được, cho mỗi loại. Ai có số đo từ nhà máy, máy rung hay thiết bị y tế chia sẻ được thì đây là đóng góp rất giá trị.
 
-## 8. Cảm biến: bắt kịp Pcodec
+## 8. Cảm biến: bảng nhiều cột và tốc độ
 
-**Đã biết:** trên dữ liệu thật, `ts` lớn hơn Pcodec mức 8 là 15% và thua 8 trên 12 bảng, vì cột có nhiễu làm tròn, cột quá 7 chữ số thập phân, cột rỗng, và bảng nhiều cột trong một file.
+**Đã biết:** từ 26/12/2026, `ts` nén từng cột nhỏ hơn Pcodec mức 8: 17,5% trên 12 bảng gốc và 4,1% trên 9 bảng giữ riêng để kiểm ([báo cáo](plans/reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)). Nó giải chậm hơn khoảng 10 lần, thua ở hai bảng (nso-mast-20hz +20%, wearable-bvp +10,7%), và bảng gộp trong một file vẫn lớn gấp 2,6 lần nén từng cột.
 
-**Mốc:** `ts` nhỏ hơn Pcodec mức 8 trên tổng, đo trên dữ liệu khác với 12 bảng đã dùng để tìm lỗi; bảng gộp không lớn hơn nén từng cột quá 5%. Mốc xa hơn là OpenZL có huấn luyện: nhỏ hơn cả `pp -x` 7% trên 10 bảng, mà giải nhanh hơn khoảng 900 lần. Đề xuất cách làm: [ba giai đoạn](plans/plan-261225-ts-three-stages.md).
+**Mốc:** bảng gộp không lớn hơn nén từng cột quá 2%. Mốc xa hơn là OpenZL có huấn luyện: còn nhỏ hơn `ts` 2,3% trên 10 bảng và giải nhanh hơn khoảng 5 lần (`-x` nay nhỏ hơn nó 12%, nhưng chậm hơn hàng trăm lần). Cách làm: [ba giai đoạn, giai đoạn 1 đã xong](plans/plan-261225-ts-three-stages.md).
 
 ## 9. Việc nhỏ hơn
 
@@ -62,6 +62,7 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 
 ## Đã xong
 
+- **`ts` tìm lưới của cột** (26/12/2026): nhỏ hơn trước 28% trên 12 bảng cảm biến thật, và từ thua Pcodec thành nhỏ hơn nó ([báo cáo](plans/reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)).
 - **CSV theo cột** (25/12/2026): `-x` nhỏ hơn trước 31% trên 9 file cảm biến thật, 238 MB, và nhỏ hơn `xz` 53% ([báo cáo](plans/reports/benchmark-261225-2100-pied-piper-csv-codec-report.md)). Còn mở: tốc độ, hiện 0,2–1 MB/s.
 - **JPEG** (25/12/2026): giảm 22,19% trên 54 ảnh của mốc, Lepton 18,30%. Tốc độ 0,21 MB/s, Lepton 8 MB/s.
 
