@@ -1,6 +1,6 @@
 # pied-piper
 
-Bộ nén **không mất dữ liệu** cho JPEG, MP3, zip/docx/PNG, bảng CSV, video thô, chuỗi thời gian và byte tổng quát. Viết bằng C99 thuần, khoảng 15.500 dòng, không cần thư viện ngoài.
+Bộ nén **không mất dữ liệu** cho JPEG, MP3, zip/docx/PNG, bảng CSV, video thô, chuỗi thời gian và byte tổng quát. Viết bằng C99 thuần, khoảng 17.000 dòng, không cần thư viện ngoài.
 
 Mã nguồn công khai, **miễn phí cho mục đích phi thương mại**. Dùng trong kinh doanh cần [giấy phép thương mại](COMMERCIAL.md).
 
@@ -14,7 +14,7 @@ Bộ nén chuyên biệt khai thác được cấu trúc đó, nhưng thường 
 
 | Mục tiêu | Hiện trạng |
 |---|---|
-| Khôi phục đúng từng byte | 124 test đạt. 1.296 archive bị cố ý phá: không cái nào cho output sai |
+| Khôi phục đúng từng byte | 125 test đạt. 1.296 archive bị cố ý phá: không cái nào cho output sai |
 | File nhỏ hơn công cụ tốt nhất cho từng loại | Đạt trên tổng của cả 10 nhóm đã đo, bằng chế độ tốt nhất |
 | Nhanh khi cần nhanh | Codec `ts`, file một cột, một luồng: nén 69 MB/s (111 nếu bỏ tự kiểm), giải 160 MB/s; 4 luồng: 195 và 435 MB/s. Bảng cảm biến thật, một luồng, bỏ tự kiểm: nén 28–30, giải 99–115 MB/s |
 | RAM không tăng theo cỡ file | Codec `ts`, 4 luồng: file 2 GB nén hết 14 MB, file 128 MB hết 13 MB. Bảng 39 cột, 1 GB: 130 MB |
@@ -41,7 +41,7 @@ Dung lượng tiết kiệm được, càng cao càng tốt:
 
 ## Giới hạn
 
-- **Chế độ tốt nhất rất chậm.** 0,13–0,9 MB/s mỗi luồng, giải nén chậm gần như nén (bảng cảm biến giải nhanh hơn nén: 398 MB, 4 luồng, nén 0,73 và giải 2,1 MB/s, [báo cáo](plans/reports/benchmark-261226-2330-pied-piper-ts-mix-report.md)), khoảng 80–180 MB RAM cho một luồng ở các file đã đo. Riêng `jpg` và `zip` giữ cả file trong bộ nhớ, tới 64 MB mỗi khối, nên file lớn tốn hơn nhiều. Với zip, tốc độ tính theo dữ liệu **đã bung**: docx 38 KB bung ra 917 KB mất 5 giây. Hợp với lưu trữ lâu dài, không hợp với dữ liệu nóng.
+- **Chế độ tốt nhất rất chậm.** 0,13–0,9 MB/s mỗi luồng, giải nén chậm gần như nén (bảng cảm biến giải nhanh hơn nén: 398 MB, 4 luồng, nén 0,81 và giải 7,1 MB/s, [báo cáo](plans/reports/benchmark-261227-0030-pied-piper-ts-x-restore-report.md)), khoảng 80–180 MB RAM cho một luồng ở các file đã đo. Riêng `jpg` và `zip` giữ cả file trong bộ nhớ, tới 64 MB mỗi khối, nên file lớn tốn hơn nhiều. Với zip, tốc độ tính theo dữ liệu **đã bung**: docx 38 KB bung ra 917 KB mất 5 giây. Hợp với lưu trữ lâu dài, không hợp với dữ liệu nóng.
 - **JPEG nhỏ hơn Lepton nhưng chậm hơn khoảng 38 lần:** 0,21 so với 8 MB/s, một luồng, cả hai chiều. Ảnh cỡ 70 KB mất khoảng 0,35 giây.
 - **Với dữ liệu cảm biến thật, `pp` nhỏ hơn Pcodec nhưng chậm hơn.** So với Pcodec mức 8: nhỏ hơn 29,7% trên 12 bảng, nhưng chỉ 5,1% trên 9 bảng giữ riêng để kiểm; giải chậm hơn khoảng 15 lần, và còn thua ở 2 trên 21 bảng đó (0,6% và 10,7%).
 - **Bảng nhiều cột hãy để chung một file `.f64`, đừng tách ra.** `pp` tự tách cột và đoán cột này từ cột kia, nên nhỏ hơn nén từng cột. Lợi tuỳ dữ liệu: 14,8% trên 12 bảng nhà máy, chỉ 1,0% trên 9 bảng giữ riêng để kiểm ([báo cáo](plans/reports/benchmark-261226-1500-pied-piper-ts-join-report.md)). Đổi lại, nén bảng chậm hơn khoảng 40% so với trước khi có phần này ([báo cáo tốc độ](plans/reports/benchmark-261226-1900-pied-piper-ts-speed-report.md)).
@@ -86,8 +86,8 @@ Y4M, MP3, JPEG, zip, gzip và PNG được nhận ra theo nội dung, `.f64` the
 
 | Lệnh | Việc |
 |---|---|
-| `make test` | 124 test khôi phục, có cả archive bị phá |
-| `make test-san` | chạy lại cả 124 test trên bản dừng ngay ở mọi truy cập sai hay phép tính không xác định |
+| `make test` | 125 test khôi phục, có cả archive bị phá |
+| `make test-san` | chạy lại cả 125 test trên bản dừng ngay ở mọi truy cập sai hay phép tính không xác định |
 | `make test-fuzz` | phá bộ giải dưới ASan và UBSan |
 | `make fuzz` | fuzz theo độ phủ bằng libFuzzer, cần clang |
 | `make test-heavy` | file 4 GB với trần RAM 500 MB |

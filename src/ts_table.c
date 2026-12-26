@@ -47,8 +47,9 @@ typedef struct {
     int cols, width, ngroups, next, bad;
     const tst_coder_t *by;
     pthread_mutex_t lock;
-    pthread_cond_t more;            /* decode: a group is done, or all is lost */
-    uint8_t *done;
+    pthread_cond_t more;            /* decode: rows are done, or all is lost */
+    size_t *done;                   /* decode: rows of each column that are in the table */
+    int abreast;                    /* decode: columns are worked on side by side, a few rows apart */
     uint8_t **part;                 /* encode: what each group came to */
     const uint8_t **at;             /* decode: where each column is */
     size_t *len;                    /* of each column */
@@ -70,22 +71,46 @@ static void spoil(job_t *j) {
 /* The columns to the left of one: those of its own group are in `col`, the
  * others in the table, once they have been put there. Groups are taken in order,
  * so whoever is waited for is at work. */
-typedef struct { tsj_from_t from; job_t *j; const double *col; size_t rows; int first; } left_t;
+typedef struct { tsj_from_t from; job_t *j; const double *col; size_t rows, told; int first; } left_t;
+
+static int wait_for(job_t *j, int c, size_t rows) {
+    pthread_mutex_lock(&j->lock);
+    while (!j->bad && j->done[c] < rows) pthread_cond_wait(&j->more, &j->lock);
+    int bad = j->bad;
+    pthread_mutex_unlock(&j->lock);
+    return bad ? -1 : 0;
+}
+static void done_with(job_t *j, int c, size_t rows) {
+    pthread_mutex_lock(&j->lock);
+    j->done[c] = rows;
+    pthread_cond_broadcast(&j->more);
+    pthread_mutex_unlock(&j->lock);
+}
+
+/* Side by side: numbers go into the table as they come. */
+static int left_wait(tsj_from_t *from, int back, size_t rows) {
+    left_t *f = (left_t *)from;
+    int c = f->from.left - back;
+    size_t all = rows_of(f->j->n, f->j->cols, c);
+    return wait_for(f->j, c, rows < all ? rows : all);
+}
+static void left_tell(tsj_from_t *from, size_t rows) {
+    left_t *f = (left_t *)from;
+    job_t *j = f->j;
+    int c = f->from.left;
+    if (rows <= f->told) return;
+    for (size_t r = f->told; r < rows; r++) j->d[r * (size_t)j->cols + (size_t)c] = f->col[r];
+    f->told = rows;
+    done_with(j, c, rows);
+}
 
 static tsj_col_t left_of(tsj_from_t *from, int back) {
     left_t *f = (left_t *)from;
     job_t *j = f->j;
     int c = f->from.left - back;
     tsj_col_t r = {NULL, 1};
-    if (c >= f->first) { r.v = f->col + (size_t)(c - f->first) * f->rows; return r; }
-    if (j->done) {
-        int ok;
-        pthread_mutex_lock(&j->lock);
-        while (!j->bad && !j->done[c / j->width]) pthread_cond_wait(&j->more, &j->lock);
-        ok = !j->bad;
-        pthread_mutex_unlock(&j->lock);
-        if (!ok) return r;
-    }
+    if (!j->abreast && c >= f->first) { r.v = f->col + (size_t)(c - f->first) * f->rows; return r; }
+    if (j->done && !j->abreast && wait_for(j, c, rows_of(j->n, j->cols, c))) return r;
     r.v = (j->done ? j->d : j->s) + c;
     r.step = (size_t)j->cols;
     return r;
@@ -141,7 +166,7 @@ static int decode_column(const tst_coder_t *by, const uint8_t *in, size_t len, d
     if (in[0] == by->joined) return from ? tsg_decode_joined(in + 1, len - 1, out, n, from) : -1;
     if (by->mixed && in[0] == by->mixed) return tsg_decode_mixed(in + 1, len - 1, out, n, from);
     if (by->parts && in[0] == by->parts) return tst_decode_parts(in + 1, len - 1, out, n, from);
-    return by->decode(in, len, out, n);
+    return by->decode(in, len, out, n, from);
 }
 
 /* The columns to the left, from some row on. */
@@ -152,6 +177,14 @@ static tsj_col_t left_later(tsj_from_t *from, int back) {
     if (r.v) r.v += f->skip * r.step;
     return r;
 }
+static int later_wait(tsj_from_t *from, int back, size_t rows) {
+    later_t *f = (later_t *)from;
+    return f->of->wait(f->of, back, f->skip + rows);
+}
+static void later_tell(tsj_from_t *from, size_t rows) {
+    later_t *f = (later_t *)from;
+    f->of->tell(f->of, f->skip + rows);
+}
 
 /* The size of each part, and the part. */
 size_t tst_encode_parts(const double *s, size_t n, tsj_from_t *from, uint8_t *out, size_t cap) {
@@ -159,7 +192,7 @@ size_t tst_encode_parts(const double *s, size_t n, tsj_from_t *from, uint8_t *ou
     size_t room = tst_plain.room(TST_PART), at = 0;
     uint8_t *a = malloc(room), *b = malloc(room);
     for (size_t i = 0; a && b && i < n; i += TST_PART) {
-        later_t f = {{from ? from->left : 0, left_later}, from, i};
+        later_t f = {{from ? from->left : 0, left_later, NULL, NULL}, from, i};
         size_t len = encode_column(&tst_plain, 1, s + i, n - i < TST_PART ? n - i : TST_PART, from ? &f.from : NULL, b, a, room);
         if (!len || cap < 5 || at > cap - 5 || len > cap - 5 - at) { at = 0; break; }
         at += put_num(out + at, len);
@@ -174,10 +207,11 @@ int tst_decode_parts(const uint8_t *in, size_t inlen, double *out, size_t n, tsj
     size_t at = 0;
     for (size_t i = 0; i < n; i += TST_PART) {
         uint64_t len;
-        later_t f = {{from ? from->left : 0, left_later}, from, i};
+        later_t f = {{from ? from->left : 0, left_later, from && from->wait ? later_wait : NULL, from && from->tell ? later_tell : NULL}, from, i};
         if (get_num(in, inlen, &at, &len) || len > inlen - at) return -1;
         if (decode_column(&tst_plain, in + at, (size_t)len, out + i, n - i < TST_PART ? n - i : TST_PART, from ? &f.from : NULL)) return -1;
         at += (size_t)len;
+        if (f.from.tell) f.from.tell(&f.from, n - i < TST_PART ? n - i : TST_PART);
     }
     return at == inlen ? 0 : -1;
 }
@@ -198,7 +232,7 @@ static void *encode_groups(void *arg) {
         }
         size_t used = 0;
         for (int c = 0; c < k; c++) {
-            left_t f = {{first + c, left_of}, j, col, rows, first};
+            left_t f = {{first + c, left_of, NULL, NULL}, j, col, rows, 0, first};
             size_t len = encode_column(j->by, j->by->parts != 0, col + (size_t)c * rows, rows_of(j->n, j->cols, first + c), &f.from, other, buf + used, room);
             if (!len) { spoil(j); break; }
             j->len[first + c] = len;
@@ -219,21 +253,20 @@ static void *decode_groups(void *arg) {
     for (int g; (g = take(j)) >= 0; ) {
         int first = g * j->width, k = j->cols - first < j->width ? j->cols - first : j->width;
         for (int c = 0; c < k; c++) {
-            left_t f = {{first + c, left_of}, j, col, rows, first};
+            left_t f = {{first + c, left_of, j->abreast ? left_wait : NULL, j->abreast ? left_tell : NULL}, j, col, rows, 0, first};
             if (decode_column(j->by, j->at[first + c], j->len[first + c], col + (size_t)c * rows,
                               rows_of(j->n, j->cols, first + c), &f.from)) {
                 spoil(j); goto done;
             }
+            if (j->abreast) left_tell(&f.from, rows_of(j->n, j->cols, first));
         }
+        if (j->abreast) continue;
         for (size_t r = 0; r < rows; r++) {
             double *row = j->d + r * (size_t)j->cols + first;
             size_t left = j->n - r * (size_t)j->cols;
             for (int c = 0; c < k && (size_t)(first + c) < left; c++) row[c] = col[(size_t)c * rows + r];
         }
-        pthread_mutex_lock(&j->lock);
-        j->done[g] = 1;
-        pthread_cond_broadcast(&j->more);
-        pthread_mutex_unlock(&j->lock);
+        for (int c = 0; c < k; c++) done_with(j, first + c, rows_of(j->n, j->cols, first + c));
     }
 done:
     free(col);
@@ -295,11 +328,15 @@ int tst_decode(const tst_coder_t *by, const uint8_t *in, size_t inlen, double *o
     if (v < 2 || v > TST_MAXCOLS || v > n) return -1;
     job_t j;
     memset(&j, 0, sizeof j);
-    j.by = by; j.d = out; j.n = n; j.cols = (int)v; j.width = group_size(j.cols, threads); j.ngroups = (j.cols + j.width - 1) / j.width;
+    j.by = by; j.d = out; j.n = n; j.cols = (int)v; j.width = by->parts && threads > 1 ? 1 : group_size(j.cols, threads);
+    j.ngroups = (j.cols + j.width - 1) / j.width;
+    /* A column mostly needs those next to it, so it is not worth much to have
+     * threads that wait for whole ones. Slow columns are taken one by one. */
+    j.abreast = threads > 1 && j.width == 1;
     int rc = -1;
     j.len = malloc((size_t)j.cols * sizeof *j.len);
     j.at = malloc((size_t)j.cols * sizeof *j.at);
-    j.done = calloc((size_t)j.ngroups, 1);
+    j.done = calloc((size_t)j.cols, sizeof *j.done);
     if (!j.len || !j.at || !j.done) goto done;
     size_t all = 0;
     for (int c = 0; c < j.cols; c++) {

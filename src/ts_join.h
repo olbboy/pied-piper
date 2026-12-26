@@ -14,10 +14,18 @@
 typedef struct { const double *v; size_t step; } tsj_col_t;
 
 /* Where the columns to the left are found. get(from, 1) is the nearest; it may
- * have to wait for it, and gives v = NULL if there is none to be had. */
+ * have to wait for it, and gives v = NULL if there is none to be had.
+ *
+ * A decoder that runs beside those of the other columns also has the other two,
+ * which are NULL elsewhere. The first `rows` numbers that get() leads to can be
+ * read after wait(from, back, rows), or never if that is not 0; and who waits for
+ * this column wants to be told, every TSJ_PACE numbers, how many there are. */
+#define TSJ_PACE 4096
 typedef struct tsj_from {
     int left;
     tsj_col_t (*get)(struct tsj_from *from, int back);
+    int  (*wait)(struct tsj_from *from, int back, size_t rows);
+    void (*tell)(struct tsj_from *from, size_t rows);
 } tsj_from_t;
 
 /* What is known of each number before it is read. */
@@ -32,6 +40,7 @@ typedef struct {
     int64_t *known;                 /* from the other columns, a number a row */
     int16_t *lean;                  /* how much livelier than usual they are just now, or NULL */
     int32_t *live; int nlive;       /* encoder: the same before it is weighed */
+    struct tsj_work *work;          /* how to go on with known[] and lean[] */
 } tsj_rule_t;
 void tsj_free(tsj_rule_t *r);
 
@@ -39,8 +48,11 @@ void tsj_free(tsj_rule_t *r);
 typedef struct { uint8_t b[TSJ_HDR]; size_t len; } tsj_head_t;
 
 /* Reads what tsj_find wrote, at *at, and works out known[] and lean[] for n
- * rows. Encoder and decoder both get their rule from here. 0, or -1. */
+ * rows. Encoder and decoder both get their rule from here. 0, or -1. If there may
+ * be a wait for some of it, tsj_more has to be called for the first `upto` rows
+ * before they are used. */
 int tsj_load(tsj_rule_t *r, const uint8_t *in, size_t inlen, size_t *at, int bits, tsj_from_t *from, size_t n);
+int tsj_more(tsj_rule_t *r, size_t upto);
 
 /* Encoder: adds to a rule the "lean on these" at the start of a head, or weighs
  * it anew; 0 takes it away. */

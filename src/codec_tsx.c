@@ -31,6 +31,7 @@ typedef struct {
 typedef struct {
     cm_num_t *num;
     col_t     col[MAXCOL];
+    int       pe;              /* which of the last two were exceptions */
     int64_t   rowd[MAXCOL];    /* this row's differences, last row's further on */
     cm_slot_t isexc[4], excb[8][256];
 } model_t;
@@ -65,18 +66,17 @@ static int slot_bit(cm_ac_t *ac, cm_slot_t *s, int bit) {
 }
 
 CM_HOT
-static int run(model_t *m, int64_t *q, uint8_t *exc, uint64_t *raw, size_t n,
+static int run(model_t *m, int64_t *q, uint8_t *exc, uint64_t *raw, size_t from, size_t n,
                int ncol, int base_kind, int has_exc) {
     cm_num_t *num = m->num;
     cm_ac_t *ac = &num->ac;
-    int pe = 0;
-    for (size_t i = 0; i < n; i++) {
+    for (size_t i = from; i < n; i++) {
         int c = (int)(i % (size_t)ncol);
         col_t *s = &m->col[c];
         if (has_exc) {
-            int e = slot_bit(ac, &m->isexc[pe], exc[i]);
+            int e = slot_bit(ac, &m->isexc[m->pe], exc[i]);
             exc[i] = (uint8_t)e;
-            pe = (pe * 2 + e) & 3;
+            m->pe = (m->pe * 2 + e) & 3;
             if (e) {
                 uint64_t u = 0;
                 for (int b = 0; b < 8; b++) {
@@ -182,7 +182,7 @@ static size_t attempt(int64_t *q, uint8_t *exc, uint64_t *raw, size_t n, int k, 
     out[0] = (uint8_t)(k | has_exc << 3 | base << 4);
     out[1] = (uint8_t)ncol;
     cm_enc_init(&m->num->ac, out + 2, cap - 2);
-    size_t r = run(m, q, exc, raw, n, ncol, base, has_exc) ? 0 : cm_enc_flush(&m->num->ac);
+    size_t r = run(m, q, exc, raw, 0, n, ncol, base, has_exc) ? 0 : cm_enc_flush(&m->num->ac);
     model_free(m);
     return r ? r + 2 : 0;
 }
@@ -208,7 +208,9 @@ size_t tsx_encode_f64(const double *s, size_t n, uint8_t *out, size_t cap) {
     return r;
 }
 
-int tsx_decode_f64(const uint8_t *in, size_t inlen, double *out, size_t n) {
+int tsx_decode_f64(const uint8_t *in, size_t inlen, double *out, size_t n) { return tsx_decode_told(in, inlen, out, n, NULL, NULL); }
+
+int tsx_decode_told(const uint8_t *in, size_t inlen, double *out, size_t n, void (*tell)(void *arg, size_t done), void *arg) {
     if (inlen < 2) return -1;
     int k = in[0] & 7, has_exc = in[0] >> 3 & 1, base = in[0] >> 4, ncol = in[1], rc = -1;
     if (base >= NBASE || ncol < 1 || ncol > MAXCOL) return -1;
@@ -218,10 +220,15 @@ int tsx_decode_f64(const uint8_t *in, size_t inlen, double *out, size_t n) {
     uint8_t *exc = calloc(n + 1, 1);
     if (m && q && raw && exc) {
         cm_dec_init(&m->num->ac, in + 2, inlen - 2);
-        rc = run(m, q, exc, raw, n, ncol, base, has_exc);
-        for (size_t i = 0; i < n && !rc; i++) {
-            if (exc[i]) memcpy(&out[i], &raw[i], 8);
-            else out[i] = ts_from_int(q[i], k);
+        rc = 0;
+        for (size_t at = 0, to; at < n && !rc; at = to) {
+            to = tell && n - at > 4096 ? at + 4096 : n;
+            rc = run(m, q, exc, raw, at, to, ncol, base, has_exc);
+            for (size_t i = at; i < to && !rc; i++) {
+                if (exc[i]) memcpy(&out[i], &raw[i], 8);
+                else out[i] = ts_from_int(q[i], k);
+            }
+            if (tell && !rc) tell(arg, to);
         }
     }
     model_free(m); free(q); free(raw); free(exc);

@@ -28,7 +28,7 @@ int tst_columns(const tst_part_t *part, int nparts);
 typedef struct {
     size_t (*room)(size_t n);
     size_t (*encode)(const double *s, size_t n, tsg_column_t *c, size_t len, uint8_t *out, size_t cap);
-    int    (*decode)(const uint8_t *in, size_t inlen, double *out, size_t n);
+    int    (*decode)(const uint8_t *in, size_t inlen, double *out, size_t n, tsj_from_t *from);     /* from: only to tell */
     uint8_t table, joined, parts, mixed;
 } tst_coder_t;
 

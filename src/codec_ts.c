@@ -344,7 +344,11 @@ size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) 
 #define TS_TABLE 4                       /* 0 raw, 1 v1, 2 and 3 in ts_grid.h */
 #define TS_JOINED 5                      /* only in a table */
 static size_t room_for(size_t n) { return ts_max_comp_size(n); }
-const tst_coder_t tst_plain = {room_for, encode_column, ts_decode_f64, TS_TABLE, TS_JOINED, 0, 0};
+static int decode_column(const uint8_t *in, size_t inlen, double *out, size_t n, tsj_from_t *from) {
+    (void)from;
+    return ts_decode_f64(in, inlen, out, n);
+}
+const tst_coder_t tst_plain = {room_for, encode_column, decode_column, TS_TABLE, TS_JOINED, 0, 0};
 
 size_t ts_encode_rows(const double *samples, size_t n, int cols, uint8_t *out, size_t cap, int threads) {
     size_t len = 0;

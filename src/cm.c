@@ -1,9 +1,12 @@
 /* cm.c — the shared tables behind cm.h, built without floating point. */
 #include "cm.h"
+#include "cm_avx2.h"
+#include <stdlib.h>
 
 uint16_t cm_squash_tab[2 * CM_ST_MAX + 1];
-int16_t  cm_stretch_tab[1 << 15];
+int16_t  cm_stretch_tab[(1 << 15) + 1];              /* read four bytes at a time */
 int32_t  cm_rate_tab[1024];
+int      cm_avx2 = 0;
 static int cm_ready = 0;
 
 void cm_init(void) {
@@ -30,5 +33,9 @@ void cm_init(void) {
         cm_stretch_tab[i] = (int16_t)s;
     }
     for (int n = 0; n < 1024; n++) cm_rate_tab[n] = 131072 / (2 * n + 3);
+#ifdef CM_AVX2
+    __builtin_cpu_init();
+    cm_avx2 = __builtin_cpu_supports("avx2") && !getenv("PP_PLAIN");      /* the tests compare */
+#endif
     cm_ready = 1;
 }

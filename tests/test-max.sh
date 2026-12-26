@@ -18,6 +18,7 @@ rt() { # rt <name> <file> <pp c options...>
     $PP c -q --no-verify "$@" "$f" "$TD/c.pp"  || fail "$name: compress"
     $PP d -q "$TD/c.pp" "$TD/d.out"            || fail "$name: decompress"
     cmp -s "$f" "$TD/d.out"                    || fail "$name: round-trip mismatch"
+    PP_PLAIN=1 $PP d -q "$TD/c.pp" "$TD/d.out" && cmp -s "$f" "$TD/d.out" || fail "$name: not the same without AVX2"
     in=$(wc -c < "$f"); out=$(wc -c < "$TD/c.pp")
     [ "$out" -le $((in + 64)) ]                || fail "$name: expanded $in -> $out"
     ok "$name ($((in)) -> $((out)))"
