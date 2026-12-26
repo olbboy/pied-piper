@@ -39,6 +39,20 @@ Byte đầu payload: 0 là thô, 1 là cách cũ, 2 là lưới, 3 là một gi�
 
 Nếu file là các hàng của một bảng, `src/ts_table.c` dò số cột (tới 1.024), lấy block theo hàng (65.536 hàng, tối đa 32 MB), rồi mã hoá riêng từng cột bằng cách trên. Payload: byte 4, số cột, cỡ từng cột, rồi các cột nối nhau. Với `-x` là phương pháp 9, mỗi cột tự chọn mô hình. Một block bảng dùng được nhiều luồng, nên `pp` giữ ít block hơn trong bộ nhớ.
 
+#### Đoán cột này từ cột kia
+
+Khi mã hoá một cột, `src/ts_join.c` xem cả các cột bên trái nó, vì bộ giải đã có chúng rồi. Có ba cách, và mỗi cột vẫn được thử theo cách cũ rồi giữ bản nhỏ hơn:
+
+| Cách | Làm gì | Hợp với |
+|---|---|---|
+| Tổng có trọng số | cộng tới 16 hiệu số gần nhất của chính cột với giá trị và hiệu số của tối đa 12 nguồn; nguồn là một cột, hoặc tích, thương, độ dài vector của hai cột | công suất = áp × dòng, cảm biến đặt gần nhau |
+| Bằng đúng | cột trùng từng bit với một phép tính trên hai cột kia | tốc độ gió tính từ hai hướng |
+| Động cùng lúc | chuẩn bị sẵn cho số lớn khi các cột bên cạnh đang biến động | rung, chuyển động |
+
+Trọng số do bộ nén tìm bằng bình phương tối thiểu, làm tròn thành số nguyên và ghi trong archive. Hai bên dựng dự đoán bằng cùng một hàm. Byte đầu của cột kiểu này là 5 (10 với `-x`); `pp` cũ từ chối bằng báo lỗi.
+
+Khi giải nhiều luồng, cột sau phải chờ các cột nó dựa vào, nên bảng có nhiều quan hệ được lợi ít hơn từ luồng thứ hai trở đi.
+
 ## Hai điều "middle-out" mua được, và cái giá của nó
 
 Mọi block (512KB ts / 1MB lz) được nén với **zero context** từ block bên cạnh. Nén và giải nén khởi động được ở mọi ranh giới block cùng lúc. Ba hệ quả đo được:
@@ -337,6 +351,7 @@ pied-piper/
 │   ├── codec_ts.{h,c} # codec time-series: chọn giữa lưới và cách cũ (INT + XOR)
 │   ├── ts_grid.{h,c}  # tìm lưới của cột, mã hoá số đếm
 │   ├── ts_table.{h,c} # dò số cột, tách bảng ra từng cột
+│   ├── ts_join.{h,c}  # đoán một cột từ các cột bên trái
 │   ├── codec_lz.{h,c} # codec LZSS + length/distance entropy coding
 │   ├── codec_vid.{h,c}# codec video: MED/temporal/motion + context + range coder
 │   ├── block_max.{h,c}# chọn phương pháp cho từng block của container v3

@@ -15,7 +15,8 @@
  *
  * Payload: TSG_GRID, a header, then the low bits of large numbers as they are,
  * then one range-coded stream with everything else. A block that holds one value
- * throughout is TSG_SAME and that value. */
+ * throughout is TSG_SAME and that value. In a table the prediction can come from
+ * other columns too: see ts_join.h, whose part follows the header. */
 #include "ts_grid.h"
 #include <math.h>
 #include <stdlib.h>
@@ -270,8 +271,9 @@ static inline uint32_t list_find(const list_t *l, int64_t v) {
 
 typedef struct { prob_t hole[8], again[2], which[8], name[NCTX / 2][256]; ints_t n, c, u; } model_t;
 
-FORCE int64_t code_int(coder_t *k, const int enc, model_t *w, ints_t *m, const list_t *l, int64_t v) {
-    int cx = (m->size + 8) >> 4, len = 0;
+FORCE int64_t code_int(coder_t *k, const int enc, model_t *w, ints_t *m, const list_t *l, int lean, int64_t v) {
+    int cx = m->size + lean, len = 0;
+    cx = cx < 0 ? 0 : (cx + 8) >> 4;
     if (cx >= NCTX) cx = NCTX - 1;
     int nz = !l && cx >= BUSY ? 1 : code_bit(k, enc, &m->zero[cx][m->hist], v != 0);
     if (nz) {
@@ -309,8 +311,24 @@ static model_t *model_new(void) {
     return m;
 }
 
-/* Both directions. s, hole, nn, cc and uu are read when encoding. */
-FORCE int code_all(coder_t *const kp, const int enc, const grid_t *g, const list_t *l, double *out,
+/* A column's own part in a sum with others: its last number and differences. */
+typedef struct { int64_t last, d[2 * TSJ_LAGS]; unsigned at; int begun; } own_t;
+
+FORCE int64_t own_sum(const tsj_rule_t *r, const own_t *o, int64_t known) {
+    uint64_t a = (uint64_t)known + (uint64_t)r->level * (uint64_t)o->last;
+    for (int k = 0; k < r->nlag; k++)
+        a += (uint64_t)r->w[k] * (uint64_t)o->d[(o->at - (unsigned)r->lag[k]) % (2 * TSJ_LAGS)];
+    int64_t v = add(o->last, r->shift ? shr(a, r->shift) : (int64_t)a);
+    return r->bits ? order_of((double)v * r->unfix) : v;
+}
+FORCE void own_next(own_t *o, int64_t v) {
+    o->d[o->at++ % (2 * TSJ_LAGS)] = o->begun ? sub(v, o->last) : 0;
+    o->last = v; o->begun = 1;
+}
+
+/* Both directions. s, hole, nn, cc and uu are read when encoding. r is NULL, and
+ * the compiler sees that, or a rule that involves other columns. */
+FORCE int code_all(coder_t *const kp, const int enc, const grid_t *g, const list_t *l, const tsj_rule_t *r, double *out,
                    const double *s, const uint8_t *hole, const int64_t *nn, const int64_t *cc,
                    const int64_t *uu, size_t n) {
     model_t *m = model_new();
@@ -323,6 +341,8 @@ FORCE int code_all(coder_t *const kp, const int enc, const grid_t *g, const list
     uint64_t odd[8] = {0x7FF8000000000000u, 0xFFF8000000000000u, 0x7FF0000000000000u, 0xFFF0000000000000u};
     unsigned last = 0, next = 4;
     int hist = 0;
+    own_t own;
+    if (r) memset(&own, 0, sizeof own);
     for (size_t i = 0; i < n; i++) {
         if (g->uses & H_HOLES) {
             int none = code_bit(k, enc, &m->hole[hist], enc && hole[i]);
@@ -353,14 +373,18 @@ FORCE int code_all(coder_t *const kp, const int enc, const grid_t *g, const list
         }
         int64_t p = guess(g->pred, g->zero, past[(at - stride) & (PAST - 1)],
                           past[(at - 2 * stride) & (PAST - 1)], past[(at - 3 * stride) & (PAST - 1)]);
-        int64_t x = add(p, code_int(k, enc, m, &m->n, l->n ? l : NULL, enc ? sub(nn[i], p) : 0));
+        if (r && r->kind == TSJ_SAME) p = r->known[i];
+        if (r && r->kind == TSJ_SUM) p = own_sum(r, &own, r->known[i]);
+        int64_t x = add(p, code_int(k, enc, m, &m->n, l->n ? l : NULL, r && r->lean ? r->lean[i] : 0, enc ? sub(nn[i], p) : 0));
         past[at++ & (PAST - 1)] = x;
-        int64_t dc = g->uses & H_C ? code_int(k, enc, m, &m->c, NULL, enc ? cc[i] : 0) : 0;
-        int64_t du = g->uses & H_U ? code_int(k, enc, m, &m->u, NULL, enc ? uu[i] : 0) : 0;
+        int64_t dc = g->uses & H_C ? code_int(k, enc, m, &m->c, NULL, 0, enc ? cc[i] : 0) : 0;
+        int64_t du = g->uses & H_U ? code_int(k, enc, m, &m->u, NULL, 0, enc ? uu[i] : 0) : 0;
         if (!enc) {
             double v = value(g, add(units(g, x), dc));
             out[i] = du ? of_order(add(order_of(v), du)) : v;
         }
+        if (r && r->kind == TSJ_SUM)
+            own_next(&own, r->bits ? tsj_fixed(enc ? s[i] : out[i], r->fix, TSJ_WIDE, own.last) : x);
     }
     if (!enc && (k->pos > k->cap + 8 || k->lpos * 8 - (size_t)k->have > k->lcap * 8)) k->bad = 1;
     free(m);
@@ -813,18 +837,23 @@ static int get_same(const uint8_t *in, size_t inlen, double *out, size_t n) {
     return 0;
 }
 
-size_t tsg_encode(const double *s, size_t n, uint8_t *out, size_t cap) {
-    if (n == 0) return 0;
-    uint64_t first, u;
-    memcpy(&first, s, 8);
-    size_t same = 1;
-    while (same < n && (memcpy(&u, &s[same], 8), u == first)) same++;
-    if (same == n) return put_same(s[0], out, cap);
-    search_t *S = malloc(sizeof *S);
-    int64_t *nn = malloc(3 * n * sizeof *nn);
-    uint8_t *hole = malloc(n);
-    size_t r = 0;
-    if (!S || !nn || !hole) goto done;
+/* A column taken apart. */
+typedef struct {
+    search_t *S;
+    int64_t *nn, *cc, *uu;
+    uint8_t *hole;
+    grid_t g;
+    size_t n;
+} column_t;
+
+static void column_free(column_t *c) { free(c->S); free(c->nn); free(c->hole); }
+
+static int column_take(column_t *c, const double *s, size_t n) {
+    search_t *S = c->S = malloc(sizeof *S);
+    int64_t *nn = c->nn = malloc(3 * n * sizeof *nn);
+    uint8_t *hole = c->hole = malloc(n);
+    if (!S || !nn || !hole) return -1;
+    c->cc = nn + n; c->uu = nn + 2 * n; c->n = n;
 
     /* a sample, in runs. Holes are left out of it where they are most. */
     size_t fin = 0;
@@ -843,65 +872,201 @@ size_t tsg_encode(const double *s, size_t n, uint8_t *out, size_t cap) {
     if (S->k) find_form(S);
     else { grid_t g = {F_BITS, P_LAST, 0, 0, 1, 1, 0, 0, 1.0}; S->best = g; }
 
-    grid_t g = S->best;
-    int64_t *cc = nn + n, *uu = cc + n, held = 0;
-    double inv = inverse(&g);
-    g.uses = 0;
+    c->g = S->best;
+    int64_t held = 0;
+    double inv = inverse(&c->g);
+    c->g.uses = 0;
     for (size_t i = 0; i < n; i++) {
-        int w = take_apart(&g, inv, s[i], &nn[i], &cc[i], &uu[i]);
-        g.uses |= w;
+        int w = take_apart(&c->g, inv, s[i], &nn[i], &c->cc[i], &c->uu[i]);
+        c->g.uses |= w;
         hole[i] = w == H_HOLES;
-        if (hole[i]) { nn[i] = held; cc[i] = uu[i] = 0; } else held = nn[i];
+        if (hole[i]) { nn[i] = held; c->cc[i] = c->uu[i] = 0; } else held = nn[i];
     }
+    return 0;
+}
 
-    list_t l;
-    memset(&l, 0, sizeof l);
-    if (S->k && want_list(S, n)) make_list(&l, &g, hole, nn, n);
-
-    uint8_t head[HDR_MAX];
-    size_t h = 4;
-    int whole = g.div >= 1 && g.div < REACH && g.div == floor(g.div);
+/* The payload: with a rule, `join` is what tsj_load read it from. */
+static size_t column_write(const column_t *c, const double *s, const list_t *l, const tsj_rule_t *r,
+                           const tsj_head_t *join, uint8_t *out, size_t cap) {
+    const grid_t *g = &c->g;
+    const size_t n = c->n;
+    uint8_t head[HDR_MAX + TSJ_HDR];
+    uint64_t u;
+    size_t h = 4, len = 0;
+    int whole = g->div >= 1 && g->div < REACH && g->div == floor(g->div);
     head[0] = TSG_GRID;
-    head[1] = (uint8_t)(g.form | g.pred << 2 | g.uses << 5);
-    head[2] = (uint8_t)(g.shift | whole << 7);
-    head[3] = (uint8_t)(g.stride | (l.n ? 128 : 0));
-    h += put_num(head + h, (uint64_t)g.mul);
-    h += put_num(head + h, zig(g.add));
-    h += put_num(head + h, zig(g.zero));
-    memcpy(&u, &g.div, 8);
-    if (whole) h += put_num(head + h, (uint64_t)g.div); else { put64(head + h, u); h += 8; }
-    if (l.n) {
-        head[h++] = (uint8_t)l.n;
-        for (int i = 1; i <= l.n; i++) h += put_num(head + h, i > 1 ? (uint64_t)sub(l.val[i], l.val[i - 1]) : zig(l.val[i]));
+    head[1] = (uint8_t)(g->form | g->pred << 2 | g->uses << 5);
+    head[2] = (uint8_t)(g->shift | whole << 7);
+    head[3] = (uint8_t)(g->stride | (l->n ? 128 : 0));
+    h += put_num(head + h, (uint64_t)g->mul);
+    h += put_num(head + h, zig(g->add));
+    h += put_num(head + h, zig(g->zero));
+    memcpy(&u, &g->div, 8);
+    if (whole) h += put_num(head + h, (uint64_t)g->div); else { put64(head + h, u); h += 8; }
+    if (r) { memcpy(head + h, join->b, join->len); h += join->len; }
+    if (l->n) {
+        head[h++] = (uint8_t)l->n;
+        for (int i = 1; i <= l->n; i++) h += put_num(head + h, i > 1 ? (uint64_t)sub(l->val[i], l->val[i - 1]) : zig(l->val[i]));
     }
 
     coder_t k;
     memset(&k, 0, sizeof k);
     uint8_t *tail = malloc(cap);
-    if (tail) {
-        k.low = malloc(n * 25 + 16); k.lcap = n * 25 + 16;
-        k.buf = tail; k.cap = cap; k.range = ~(uint64_t)0;
-        if (k.low && !code_all(&k, 1, &g, &l, NULL, s, hole, nn, cc, uu, n)) {
-            flush(&k);
-            size_t t = k.pos;
-            h += put_num(head + h, k.lpos);
-            if (!k.bad && h + k.lpos + t <= cap) {
-                memcpy(out, head, h);
-                memcpy(out + h, k.low, k.lpos);
-                memcpy(out + h + k.lpos, tail, t);
-                r = h + k.lpos + t;
-            }
+    if (!tail) return 0;
+    k.low = malloc(n * 25 + 16); k.lcap = n * 25 + 16;
+    k.buf = tail; k.cap = cap; k.range = ~(uint64_t)0;
+    if (k.low && !(r ? code_all(&k, 1, g, l, r, NULL, s, c->hole, c->nn, c->cc, c->uu, n)
+                     : code_all(&k, 1, g, l, NULL, NULL, s, c->hole, c->nn, c->cc, c->uu, n))) {
+        flush(&k);
+        size_t t = k.pos;
+        h += put_num(head + h, k.lpos);
+        if (!k.bad && h + k.lpos + t <= cap) {
+            memcpy(out, head, h);
+            memcpy(out + h, k.low, k.lpos);
+            memcpy(out + h + k.lpos, tail, t);
+            len = h + k.lpos + t;
         }
-        free(k.low);
-        free(tail);
     }
-done:
-    free(S); free(nn); free(hole);
+    free(k.low);
+    free(tail);
+    return len;
+}
+
+/* Every number the same? */
+static int all_same(const double *s, size_t n) {
+    uint64_t first, u;
+    memcpy(&first, s, 8);
+    for (size_t i = 1; i < n; i++) if (memcpy(&u, &s[i], 8), u != first) return 0;
+    return 1;
+}
+
+size_t tsg_encode(const double *s, size_t n, uint8_t *out, size_t cap) {
+    if (n == 0) return 0;
+    if (all_same(s, n)) return put_same(s[0], out, cap);
+    column_t c;
+    list_t l;
+    size_t r = 0;
+    memset(&l, 0, sizeof l);
+    if (!column_take(&c, s, n)) {
+        if (c.S->k && want_list(c.S, n)) make_list(&l, &c.g, c.hole, c.nn, n);
+        r = column_write(&c, s, &l, NULL, NULL, out, cap);
+    }
+    column_free(&c);
     return r;
 }
 
-int tsg_decode(const uint8_t *in, size_t inlen, double *out, size_t n) {
-    if (inlen && in[0] == TSG_SAME) return get_same(in, inlen, out, n);
+/* What a rule leaves to be coded, and about how many bits that is each. */
+static double misses(const column_t *c, const double *s, const tsj_rule_t *r, int64_t *miss) {
+    const grid_t *g = &c->g;
+    int64_t past[PAST] = {0};
+    unsigned at = 0;
+    const unsigned st = (unsigned)g->stride;
+    own_t own;
+    memset(&own, 0, sizeof own);
+    size_t k = 0;
+    for (size_t i = 0; i < c->n; i++) {
+        miss[i] = 0;
+        if (c->hole[i]) {
+            if (st > 1) { past[at & (PAST - 1)] = past[(at - st) & (PAST - 1)]; at++; }
+            continue;
+        }
+        int64_t p;
+        if (r && r->kind == TSJ_SAME) p = r->known[i];
+        else if (r && r->kind == TSJ_SUM) {
+            p = own_sum(r, &own, r->known[i]);
+            own_next(&own, r->bits ? tsj_fixed(s[i], r->fix, TSJ_WIDE, own.last) : c->nn[i]);
+        } else p = guess(g->pred, g->zero, past[(at - st) & (PAST - 1)], past[(at - 2 * st) & (PAST - 1)], past[(at - 3 * st) & (PAST - 1)]);
+        past[at++ & (PAST - 1)] = c->nn[i];
+        miss[i] = sub(c->nn[i], p);
+        k++;
+    }
+    return k ? cost(miss, c->n) : 0;
+}
+
+/* How strongly to lean, by coding a stretch from the middle. 0: not at all. */
+static int lean_by(const column_t *c, const double *s, const list_t *l, const tsj_rule_t *r) {
+    enum { STRETCH = 8192 };
+    size_t n = c->n < STRETCH ? c->n : STRETCH, from = (c->n - n) / 2, best = 0;
+    int16_t *lean = malloc((n + 1) * sizeof *lean);
+    tsj_rule_t t = *r;
+    int by = 0;
+    coder_t k;
+    memset(&k, 0, sizeof k);
+    k.lcap = k.cap = n * 25 + 64;
+    k.low = malloc(2 * k.cap); k.buf = k.low + k.cap;
+    if (lean && k.low) for (int a = 0; a <= 16 && by * 2 >= a - 4; a = a ? 2 * a : 4) {   /* until it gets no better */
+        k.pos = k.lpos = 0; k.base = k.acc = 0; k.have = k.bad = 0; k.range = ~(uint64_t)0;
+        for (size_t i = 0; i < n; i++) lean[i] = (int16_t)(r->lean[from + i] * a / 8);
+        t.lean = lean; t.known = r->known ? r->known + from : NULL;
+        if (code_all(&k, 1, &c->g, l, &t, NULL, s + from, c->hole + from, c->nn + from, c->cc + from, c->uu + from, n)) break;
+        size_t len = k.pos + k.lpos;
+        if (!a || len + len / 512 + 4 < best) { best = len; by = a; }
+    }
+    free(k.low); free(lean);
+    return by;
+}
+
+size_t tsg_encode_joined(const double *s, size_t n, tsj_from_t *from, uint8_t *out, size_t cap) {
+    if (n < 128 || all_same(s, n)) return 0;
+    column_t c;
+    list_t l;
+    tsj_rule_t r, t;
+    tsj_head_t head, h;
+    size_t len = 0, at;
+    int64_t *miss = malloc(3 * n * sizeof *miss), *own = miss + n, *usual = own + n;
+    memset(&l, 0, sizeof l); memset(&r, 0, sizeof r);
+    head.len = 0;
+    if (column_take(&c, s, n) || !miss) goto done;
+
+    tsj_job_t j = {s, c.nn, usual, c.hole, n, c.g.form == F_BITS, 0};
+    if (j.bits) {
+        double top = 0;
+        int e;
+        for (size_t i = 0; i < n; i++) if (!c.hole[i] && fabs(s[i]) > top) top = fabs(s[i]);
+        frexp(top, &e);
+        j.scale = 46 - e;
+        if (j.scale > 1000) j.scale = 1000;
+        int64_t held = 0;
+        for (size_t i = 0; i < n; i++) own[i] = held = c.hole[i] ? held : tsj_fixed(s[i], ldexp(1, j.scale), TSJ_WIDE, held);
+        j.own = own;
+    }
+    double was = misses(&c, s, NULL, usual), best = was;
+    memcpy(miss, usual, n * sizeof *miss);
+    for (int kind = TSJ_SUM; kind <= TSJ_SAME; kind++) {
+        if (kind == TSJ_SAME && (c.g.mul != 1 || c.g.shift || c.g.add)) break;
+        if (!(kind == TSJ_SUM ? tsj_find_sum(&j, from, &h) : tsj_find_same(&j, from, &h))) continue;
+        at = 0;
+        if (tsj_load(&t, h.b, h.len, &at, j.bits, from, n)) continue;
+        int64_t *m = malloc(n * sizeof *m);
+        double b = m ? misses(&c, s, &t, m) + 8.0 * (double)h.len / (double)n : 1e9;
+        if (b < best - was * 0.002) {                  /* or it is not worth the time */
+            best = b;
+            tsj_free(&r); r = t; head = h;
+            memcpy(miss, m, n * sizeof *m);
+        } else tsj_free(&t);
+        free(m);
+    }
+    if (r.kind == TSJ_USUAL && c.S->k && want_list(c.S, n)) make_list(&l, &c.g, c.hole, c.nn, n);
+    if (tsj_find_lean(&j, miss, from, &head, &h)) {
+        at = 0;
+        if (!tsj_load(&t, h.b, h.len, &at, j.bits, from, n)) {
+            int by = lean_by(&c, s, &l, &t);
+            tsj_free(&t);
+            h.b[1] = (uint8_t)by; at = 0;
+            if (by && !tsj_load(&t, h.b, h.len, &at, j.bits, from, n)) { tsj_free(&r); r = t; head = h; }
+        }
+    }
+    if (head.len) len = column_write(&c, s, &l, &r, &head, out, cap);
+done:
+    tsj_free(&r);
+    column_free(&c); free(miss);
+    return len;
+}
+
+int tsg_decode(const uint8_t *in, size_t inlen, double *out, size_t n) { return tsg_decode_joined(in, inlen, out, n, NULL); }
+
+int tsg_decode_joined(const uint8_t *in, size_t inlen, double *out, size_t n, tsj_from_t *from) {
+    if (!from && inlen && in[0] == TSG_SAME) return get_same(in, inlen, out, n);
     if (inlen < 4 || in[0] != TSG_GRID) return -1;
     grid_t g;
     g.form = in[1] & 3; g.pred = in[1] >> 2 & 7; g.uses = in[1] >> 5;
@@ -919,17 +1084,21 @@ int tsg_decode(const uint8_t *in, size_t inlen, double *out, size_t n) {
         u = get64(in + h); h += 8;
         memcpy(&g.div, &u, 8);
     }
+    tsj_rule_t r;
+    memset(&r, 0, sizeof r);
+    if (from && tsj_load(&r, in, inlen, &h, g.form == F_BITS, from, n)) return -1;
+    int rc = -1;
     list_t l;
     memset(&l, 0, sizeof l);
     if (in[3] >> 7) {
-        if (h >= inlen) return -1;
+        if (h >= inlen) goto done;
         l.n = in[h++];
         for (int i = 1; i <= l.n; i++) {
-            if (get_num(in, inlen, &h, &u)) return -1;
+            if (get_num(in, inlen, &h, &u)) goto done;
             l.val[i] = i > 1 ? add(l.val[i - 1], (int64_t)u) : unzig(u);
         }
     }
-    if (get_num(in, inlen, &h, &nl) || nl > inlen - h) return -1;
+    if (get_num(in, inlen, &h, &nl) || nl > inlen - h) goto done;
     coder_t k;
     memset(&k, 0, sizeof k);
     k.low = (uint8_t *)(uintptr_t)(in + h); k.lcap = nl;
@@ -937,5 +1106,9 @@ int tsg_decode(const uint8_t *in, size_t inlen, double *out, size_t n) {
     k.range = ~(uint64_t)0;
     k.base = (uint64_t)take32(k.buf, &k.pos, k.cap) << 32;
     k.base |= take32(k.buf, &k.pos, k.cap);
-    return code_all(&k, 0, &g, &l, out, NULL, NULL, NULL, NULL, NULL, n);
+    rc = from ? code_all(&k, 0, &g, &l, &r, out, NULL, NULL, NULL, NULL, NULL, n)
+              : code_all(&k, 0, &g, &l, NULL, out, NULL, NULL, NULL, NULL, NULL, n);
+done:
+    tsj_free(&r);
+    return rc;
 }

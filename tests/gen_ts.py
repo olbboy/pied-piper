@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """gen_ts.py <dir> [small] — columns of doubles as sensors leave them: counts of
 something, multiplied, shifted, rounded, with holes. Deterministic."""
-import os
+import math, os
 import random
 import struct
 import sys
@@ -86,3 +86,31 @@ seven = [[1.7e9 + 60 * i for i in range(m)],
 table("table-7", seven, by_itself=True)
 table("table-7-cut", seven, cut=4)
 table("table-300", [[(k * 1000 + x) / (10.0 ** (k % 4)) for x in walk(m // 40, 3 + k % 9, 50 * k)] for k in range(300)])
+
+# Columns that do have to do with each other: a product, a ratio, the length of
+# a vector, a sum, and three that stir at the same time.
+# Holes and infinities in what the others are made from.
+def bursts(n):
+    v, loud = [], 0
+    for _ in range(n):
+        loud = 60 if r.random() < 0.01 else loud * 0.95
+        v.append(loud)
+    return v
+
+
+volts, amps, east, north, loud = walk(m, 40, 23000), walk(m, 90, 9000), walk(m, 70, 300), walk(m, 70, -900), bursts(m)
+gappy = [NAN if i % 97 == 5 else float("inf") if i % 211 == 7 else x / 1000 for i, x in enumerate(amps)]
+stir = [[round(r.gauss(0, 0.6 + l)) / 256 for l in loud] for _ in range(3)]
+related = [[x / 100 for x in volts], gappy, [round(v / 100 * a, 1) for v, a in zip(volts, gappy)],
+           [x / 64 for x in east], [y / 64 for y in north],
+           [math.sqrt((x / 64) ** 2 + (y / 64) ** 2) for x, y in zip(east, north)],
+           [round((x + y) / 64 + 20, 3) for x, y in zip(east, north)],
+           *stir,
+           [round(v / (a or 1), 3) for v, a in zip(volts, amps)]]
+table("related", related, by_itself=True)
+table("related-cut", related, cut=5)
+# The same in small, to start the fuzzers from: a length, a sum, and two that
+# are quiet and loud at the same time.
+table("related-few", [c[:150] for c in (related[3], related[4], related[5], related[6])])
+loud = [r.random() < 0.3 for _ in range(290)]
+table("related-loud", [[k * 5000 + r.randrange(-9000, 9000) / 8 if l else k * 5000 + r.randrange(2) / 8 for l in loud] for k in (1, 7)])

@@ -3,7 +3,8 @@
  *
  * A temperature says little about the voltage stored next to it. Taken apart,
  * each column gets its own grid, its own prediction and its own model, and comes
- * out as small as it would from a file of its own. */
+ * out as small as it would from a file of its own; smaller where the columns
+ * before it do say something (ts_join.h). */
 #ifndef PP_TS_TABLE_H
 #define PP_TS_TABLE_H
 
@@ -18,12 +19,13 @@ typedef struct { const double *s; size_t n; } tst_part_t;
 int tst_columns(const tst_part_t *part, int nparts);
 
 /* What codes one column. `table` is the first byte its payloads have when they
- * are tables themselves, which a column may not be. */
+ * are tables themselves, which a column may not be, and `joined` one they never
+ * have: it marks a column coded with the help of others. */
 typedef struct {
     size_t (*room)(size_t n);
     size_t (*encode)(const double *s, size_t n, uint8_t *out, size_t cap);
     int    (*decode)(const uint8_t *in, size_t inlen, double *out, size_t n);
-    uint8_t table;
+    uint8_t table, joined;
 } tst_coder_t;
 
 /* A whole number of rows, except that the last block of a file may end inside

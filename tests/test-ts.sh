@@ -44,13 +44,13 @@ ok "a column of nothing, or of one value, is under 100 bytes"
 # a table is taken apart, and costs no more than its columns in files of their own
 sum=0; for i in 0 1 2 3 4 5 6; do sum=$((sum + $(size "$TD/rt-table-7.$i.pp"))); done
 [ $(($(size "$TD/rt-table-7.pp") * 100)) -le $((sum * 101)) ] || fail "table-7: $(size "$TD/rt-table-7.pp") bytes, columns $sum"
-for f in table-7:7 table-7-cut:7 table-300:300 rows-of-3:3; do
+for f in table-7:7 table-7-cut:7 table-300:300 rows-of-3:3 related:11; do
     $PP c -t 2 -k ts "$TD/in/${f%:*}.f64" "$TD/a.pp" 2>&1 | grep -q "columns=${f#*:} " || fail "${f%:*}: columns not found"
 done
 $PP c -t 2 -k ts "$TD/in/decimals.f64" "$TD/a.pp" 2>&1 | grep -q "columns=" && fail "columns found in a single one"
 { cat "$TD/in/table-7-cut.f64"; printf 'abc'; } > "$TD/in/table-tail"
 for k in "" "-x"; do
-    [ -z "$k" ] && t="table-7-cut.f64 table-tail table-300.f64" || t="table-7-cut.f64"
+    [ -z "$k" ] && t="table-7-cut.f64 table-tail table-300.f64 related-cut.f64" || t="table-7-cut.f64 related-cut.f64"
     for f in $t; do
         s=$TD/in/$f; [ -z "$k" ] || { s=$TD/small.f64; head -c 100000 "$TD/in/$f" > "$s"; }
         for n in 1 3 8; do $PP c -q -t $n $k -k ts "$s" "$TD/t$n.pp"; done
@@ -59,6 +59,11 @@ for k in "" "-x"; do
     done
 done
 ok "a table is taken apart into its columns, cut short or not, by any number of threads"
+
+# columns that follow from others cost next to nothing, and no column costs more
+sum=0; for i in 0 1 2 3 4 5 6 7 8 9 10; do sum=$((sum + $(size "$TD/rt-related.$i.pp"))); done
+[ $(($(size "$TD/rt-related.pp") * 100)) -le $((sum * 45)) ] || fail "related: $(size "$TD/rt-related.pp") bytes, columns $sum"
+ok "a product, a ratio, a length and a sum of other columns are seen for what they are"
 
 # archives written before ts_grid.c
 base64 -d < tests/ts-v1.b64 > "$TD/v1.tar" && (cd "$TD" && gzip -dc v1.tar | tar xf -)
@@ -69,6 +74,11 @@ done
 base64 -d < tests/ts-v2.b64 > "$TD/v2.tar" && (cd "$TD" && gzip -dc v2.tar | tar xf -)
 for f in rows-of-3.pp:rows-of-3 table-7-x.pp:table-7; do
     $PP d -q "$TD/v2/${f%:*}" "$TD/o" && cmp -s "$TD/v2/${f#*:}.f64" "$TD/o" || fail "old archive ${f%:*}"
+done
+# and before ts_join.c: a table whose columns were coded each by itself
+base64 -d < tests/ts-v3.b64 > "$TD/v3.tar" && (cd "$TD" && gzip -dc v3.tar | tar xf -)
+for f in related related-x; do
+    $PP d -q "$TD/v3/$f.pp" "$TD/o" && cmp -s "$TD/v3/related.f64" "$TD/o" || fail "old archive $f"
 done
 ok "archives of earlier versions are read"
 
@@ -86,7 +96,7 @@ from concurrent.futures import ThreadPoolExecutor
 pp, td = sys.argv[1:]
 r = random.Random(3)
 jobs = []
-for name in ("step-600", "step-rounded", "few-levels", "float32", "bad-values", "rows-with-holes", "one-same", "table-7", "table-300"):
+for name in ("step-600", "step-rounded", "few-levels", "float32", "bad-values", "rows-with-holes", "one-same", "table-7", "table-300", "related"):
     arc, src = td + "/x.pp", td + "/small/" + name + ".f64"
     orig = open(src, "rb").read()
     subprocess.run([pp, "c", "-q", "-k", "ts", src, arc], check=True)
