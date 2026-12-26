@@ -14,7 +14,7 @@ Bộ nén chuyên biệt khai thác được cấu trúc đó, nhưng thường 
 
 | Mục tiêu | Hiện trạng |
 |---|---|
-| Khôi phục đúng từng byte | 121 test đạt. 1.200 archive bị cố ý phá: không cái nào cho output sai |
+| Khôi phục đúng từng byte | 122 test đạt. 1.248 archive bị cố ý phá: không cái nào cho output sai |
 | File nhỏ hơn công cụ tốt nhất cho từng loại | Đạt trên tổng của cả 10 nhóm đã đo, bằng chế độ tốt nhất |
 | Nhanh khi cần nhanh | Codec `ts`, file một cột, một luồng: nén 69 MB/s (111 nếu bỏ tự kiểm), giải 160 MB/s; 4 luồng: 195 và 435 MB/s. Bảng cảm biến thật, một luồng, bỏ tự kiểm: nén 19–22, giải 95–119 MB/s |
 | RAM không tăng theo cỡ file | Codec `ts`, 4 luồng: file 2 GB nén hết 14 MB, file 128 MB hết 13 MB. Bảng 39 cột, 1 GB: 130 MB |
@@ -33,9 +33,9 @@ Dung lượng tiết kiệm được, càng cao càng tốt:
 | Video quay thật, 2 clip | 85,49% | **90,87%** | 89,64% (x264 veryslow, lossless) |
 | Telemetry **tổng hợp**, 8 file | 90,35% | **90,64%** | 86,51% (`xz -9e`) |
 | CSV cảm biến **thật**, 6 file | 86,60% | **95,43%** | 93,90% (OpenZL có huấn luyện) |
-| Cảm biến **thật**, 12 bảng, để cả bảng trong một file | 93,33% | **93,74%** | 90,93% (Pcodec mức 12) ¹ |
+| Cảm biến **thật**, 12 bảng, để cả bảng trong một file | 93,33% | **93,78%** | 90,93% (Pcodec mức 12) ¹ |
 
-¹ OpenZL **có huấn luyện trước** chỉ chạy xong 10 trong 12 bảng. Trên 10 bảng đó nó đạt 92,45%, `-x` 94,07%, `pp` thường 93,42%.
+¹ OpenZL **có huấn luyện trước** chỉ chạy xong 10 trong 12 bảng. Trên 10 bảng đó nó đạt 92,45%, `-x` 94,09%, `pp` thường 93,42%.
 
 "Tốt nhất" là `-x`, hoặc codec riêng với MP3, JPEG và zip; ba loại này được nhận ra tự động. Số từng file ở báo cáo [file văn phòng](plans/reports/benchmark-261226-1100-pied-piper-office-report.md), báo cáo [ảnh chụp màn hình trong file văn phòng](plans/reports/benchmark-261226-1400-pied-piper-jumps-report.md), báo cáo [JPEG và zip](plans/reports/benchmark-261225-1600-pied-piper-jpeg-zip-fuzz-report.md) và báo cáo [các nhóm còn lại](plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md), báo cáo [cảm biến thật](plans/reports/benchmark-261225-2000-pied-piper-real-sensor-data-report.md), báo cáo [`ts` mới](plans/reports/benchmark-261226-0400-pied-piper-ts-grid-report.md), báo cáo [bảng nhiều cột](plans/reports/benchmark-261226-0600-pied-piper-ts-table-report.md) và báo cáo [CSV](plans/reports/benchmark-261225-2100-pied-piper-csv-codec-report.md).
 

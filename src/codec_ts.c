@@ -336,12 +336,12 @@ size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap) 
 #define TS_TABLE 4                       /* 0 raw, 1 v1, 2 and 3 in ts_grid.h */
 #define TS_JOINED 5                      /* only in a table */
 static size_t room_for(size_t n) { return ts_max_comp_size(n); }
-static const tst_coder_t one_column = {room_for, ts_encode_f64, ts_decode_f64, TS_TABLE, TS_JOINED};
+const tst_coder_t tst_plain = {room_for, ts_encode_f64, ts_decode_f64, TS_TABLE, TS_JOINED, 0};
 
 size_t ts_encode_rows(const double *samples, size_t n, int cols, uint8_t *out, size_t cap, int threads) {
     size_t len = 0;
     if (cols > 1 && cap > 1) {
-        len = tst_encode(&one_column, samples, n, cols, out + 1, cap - 1, threads);
+        len = tst_encode(&tst_plain, samples, n, cols, out + 1, cap - 1, threads);
         if (len) { out[0] = TS_TABLE; len++; }
         if (len && n > 65536) return len;
     }
@@ -365,7 +365,7 @@ int ts_decode_f64(const uint8_t *in, size_t inlen, double *out, size_t n) {
 int ts_decode_rows(const uint8_t *in, size_t inlen, double *out, size_t n, int threads) {
     if (n == 0) return 0;
     if (inlen < 1) return -1;
-    if (in[0] == TS_TABLE) return tst_decode(&one_column, in + 1, inlen - 1, out, n, threads);
+    if (in[0] == TS_TABLE) return tst_decode(&tst_plain, in + 1, inlen - 1, out, n, threads);
 
     if (in[0] == 0) {
         if (inlen - 1 < n * 8) return -1;

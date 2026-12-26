@@ -37,6 +37,8 @@ Codec cũ xem mỗi quyết định nhị phân dưới **một** context. Chọ
 
 Với `-x`, mỗi block thử cả phương pháp nhanh lẫn chậm rồi giữ bản nhỏ nhất, kể cả "để nguyên". Một byte đầu block ghi phương pháp đã chọn, nên tệ nhất là thêm 1 byte mỗi block.
 
+Riêng `ts` có thêm một bẫy: block `-x` dài gấp tám block thường (524.288 số mỗi cột, so với 65.536). Mô hình `tsx` tự học tiếp nên hợp với block dài, còn các phương pháp nhanh dùng một bộ thông số cho cả block, nên lại kém đi. Vì vậy mỗi cột dài còn được thử thêm một cách: chia thành đoạn 65.536 số, mỗi đoạn nén đúng như chế độ thường (mã 11). Nhờ đó `-x` không còn lớn hơn chế độ thường, ngoài vài byte mỗi cột.
+
 ## Bảng CSV
 
 Với `-x`, block nào trông như bảng thì được mã hoá theo từng cột. Nhận ra bằng nội dung, không cần đuôi `.csv`: dấu phân cách là phẩy, chấm phẩy, tab hoặc `|`, và ít nhất 90% số hàng có cùng số ô.
@@ -113,11 +115,11 @@ pp c --verify in out.pp   # nén xong đọc lại từ đĩa và so với gốc
 
 Giống v2, khác ở hai điểm: số phiên bản là 3, và mỗi payload bắt đầu bằng một byte phương pháp.
 
-| Mã | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Phương pháp | để nguyên | `ts` | `cm` | `tsx` | `vid` | `vidx` | `mp3` | JPEG/zip | `csv` | bảng `ts` |
+| Mã | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Phương pháp | để nguyên | `ts` | `cm` | `tsx` | `vid` | `vidx` | `mp3` | JPEG/zip | `csv` | bảng `ts` | cột đoán từ cột khác | cột chia đoạn |
 
-Bản `pp` cũ từ chối file v3 bằng thông báo rõ ràng. Bản đã biết v3 nhưng chưa biết mã 8 hay 9 thì báo block hỏng, nên archive CSV và bảng mới cần `pp` mới để giải. Block vẫn độc lập với nhau, nên song song và truy cập ngẫu nhiên vẫn còn. `-b` đổi cỡ block từ 1 tới 64 MB (mặc định 4, riêng `jpg` và `zip` là 64 để lấy trọn file): block lớn cho file nhỏ hơn, đổi lại ít việc để chia luồng và tốn RAM hơn.
+Bản `pp` cũ từ chối file v3 bằng thông báo rõ ràng. Bản đã biết v3 nhưng chưa biết mã 8 trở lên thì báo block hỏng, nên archive CSV và bảng mới cần `pp` mới để giải. Block vẫn độc lập với nhau, nên song song và truy cập ngẫu nhiên vẫn còn. `-b` đổi cỡ block từ 1 tới 64 MB (mặc định 4, riêng `jpg` và `zip` là 64 để lấy trọn file): block lớn cho file nhỏ hơn, đổi lại ít việc để chia luồng và tốn RAM hơn.
 
 ## Bộ test
 

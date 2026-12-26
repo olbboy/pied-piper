@@ -65,6 +65,13 @@ sum=0; for i in 0 1 2 3 4 5 6 7 8 9 10; do sum=$((sum + $(size "$TD/rt-related.$
 [ $(($(size "$TD/rt-related.pp") * 100)) -le $((sum * 45)) ] || fail "related: $(size "$TD/rt-related.pp") bytes, columns $sum"
 ok "a product, a ratio, a length and a sum of other columns are seen for what they are"
 
+# -x has longer blocks, and is no larger for it: a table and a single column
+for f in turned turned.1; do
+    $PP c -q -t 1 -x -k ts "$TD/in/$f.f64" "$TD/$f.x" && $PP d -q -t 3 "$TD/$f.x" "$TD/o" && cmp -s "$TD/in/$f.f64" "$TD/o" || fail "$f with -x"
+    [ "$(size "$TD/$f.x")" -le $(($(size "$TD/rt-$f.pp") + 8)) ] || fail "$f: $(size "$TD/$f.x") bytes with -x, $(size "$TD/rt-$f.pp") without"
+done
+ok "-x is no larger than doing without, in blocks longer than others have"
+
 # archives written before ts_grid.c
 base64 -d < tests/ts-v1.b64 > "$TD/v1.tar" && (cd "$TD" && gzip -dc v1.tar | tar xf -)
 for f in decimals holes noise; do
@@ -96,12 +103,15 @@ from concurrent.futures import ThreadPoolExecutor
 pp, td = sys.argv[1:]
 r = random.Random(3)
 jobs = []
-for name in ("step-600", "step-rounded", "few-levels", "float32", "bad-values", "rows-with-holes", "one-same", "table-7", "table-300", "related"):
-    arc, src = td + "/x.pp", td + "/small/" + name + ".f64"
+for name in ("step-600", "step-rounded", "few-levels", "float32", "bad-values", "rows-with-holes", "one-same", "table-7", "table-300", "related", "turned"):
+    arc, src = td + "/x.pp", td + ("/in/" if name == "turned" else "/small/") + name + ".f64"
     orig = open(src, "rb").read()
-    subprocess.run([pp, "c", "-q", "-k", "ts", src, arc], check=True)
+    if name == "turned":
+        arc = td + "/turned.x"                  # columns in parts
+    else:
+        subprocess.run([pp, "c", "-q", "-k", "ts", src, arc], check=True)
     good = open(arc, "rb").read()
-    assert good[40] in (2, 3, 4) or name == "bad-values", name
+    assert good[40] in (2, 3, 4, 9) or name == "bad-values", name
     for i in range(48):
         d = bytearray(good)
         if i % 4 == 3:
