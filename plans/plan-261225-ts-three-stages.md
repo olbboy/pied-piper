@@ -146,6 +146,6 @@ Phần tách cột đã xong, theo lựa chọn ngày 26/12/2026.
 
 1. **Đoán chéo giữa các cột: đã quyết định giữ**, dù một mốc trượt. Tập A giảm 6,57% (mốc 3%), tập B chỉ 0,97% (mốc 2%), 12 bảng gốc giảm 14,83%.
 2. **Giai đoạn 3: đã duyệt và thử ngày 26/12/2026, dừng ở điểm dừng.** SSM chỉ thêm khoảng 0,2% trên tập A (mốc 2%) và không thắng đối chứng.
-3. **Còn chờ quyết định: bộ trộn của `-x` chạy trên lưới.** Không phải SSM. Bản nháp nhỏ thêm 3% trên tập A, nhưng giải chậm hơn khoảng 12 lần ở bảng được lợi nhiều nhất.
+3. **Bộ trộn của `-x` chạy trên lưới: đã duyệt và làm ngày 26/12/2026, đạt mốc** ([báo cáo](reports/benchmark-261226-2330-pied-piper-ts-mix-report.md)). Không phải SSM. Nhỏ thêm 6,2% trên tập A (mốc 2%) và 1,24% trên tập B (mốc 1%).
 
 Tập B đã đo ba lần, chưa chỉnh gì theo nó, nên còn dùng lại được. 12 bảng gốc cũng đã đo thêm một lần, sau khi chốt mã.

@@ -352,6 +352,7 @@ pied-piper/
 │   ├── ts_grid.{h,c}  # tìm lưới của cột, mã hoá số đếm
 │   ├── ts_table.{h,c} # dò số cột, tách bảng ra từng cột
 │   ├── ts_join.{h,c}  # đoán một cột từ các cột bên trái
+│   ├── ts_mix.{h,c}   # trộn ngữ cảnh trên lưới, chỉ dùng với -x
 │   ├── codec_lz.{h,c} # codec LZSS + length/distance entropy coding
 │   ├── codec_vid.{h,c}# codec video: MED/temporal/motion + context + range coder
 │   ├── block_max.{h,c}# chọn phương pháp cho từng block của container v3
@@ -361,7 +362,7 @@ pied-piper/
 ├── tests/
 │   ├── test-roundtrip.sh   # 27 test: edge case, mọi chroma, corruption sweep
 │   ├── test-max.sh         # 58 test cho -x, mp3, t, v, tự nhận codec
-│   ├── test-ts.sh          # 8 test cho ts: cột đủ kiểu, bảng, archive đời cũ, archive bị phá
+│   ├── test-ts.sh          # 12 test cho ts: cột đủ kiểu, bảng, archive đời cũ, archive bị phá
 │   ├── test-fuzz.sh, fuzz-decode.c   # phá bộ giải dưới ASan + UBSan
 │   └── test-heavy.sh       # 4GB round-trip + trần RSS
 └── bench/
