@@ -92,6 +92,73 @@ static tsj_col_t left_of(tsj_from_t *from, int back) {
     return r;
 }
 
+/* The smaller of a column by itself and with the help of others. `other` has
+ * room for one more. */
+static size_t encode_column(const tst_coder_t *by, const double *s, size_t n, tsj_from_t *from,
+                            uint8_t *other, uint8_t *out, size_t room) {
+    size_t len = by->encode(s, n, out, room);
+    size_t with = from && len > 32 ? tsg_encode_joined(s, n, from, other, room) : 0;
+    if (with && with + 1 < len) {
+        out[0] = by->joined;
+        memcpy(out + 1, other, with);
+        len = with + 1;
+    }
+    if (from && by->parts && len > 32) {
+        with = tst_encode_parts(s, n, from, other, room);
+        if (with && with + 1 < len) {
+            out[0] = by->parts;
+            memcpy(out + 1, other, with);
+            len = with + 1;
+        }
+    }
+    return len;
+}
+
+static int decode_column(const tst_coder_t *by, const uint8_t *in, size_t len, double *out, size_t n, tsj_from_t *from) {
+    if (!len || in[0] == by->table) return -1;          /* no table within a table */
+    if (in[0] == by->joined) return from ? tsg_decode_joined(in + 1, len - 1, out, n, from) : -1;
+    if (by->parts && in[0] == by->parts) return tst_decode_parts(in + 1, len - 1, out, n, from);
+    return by->decode(in, len, out, n);
+}
+
+/* The columns to the left, from some row on. */
+typedef struct { tsj_from_t from, *of; size_t skip; } later_t;
+static tsj_col_t left_later(tsj_from_t *from, int back) {
+    later_t *f = (later_t *)from;
+    tsj_col_t r = f->of->get(f->of, back);
+    if (r.v) r.v += f->skip * r.step;
+    return r;
+}
+
+/* The size of each part, and the part. */
+size_t tst_encode_parts(const double *s, size_t n, tsj_from_t *from, uint8_t *out, size_t cap) {
+    if (n <= TST_PART) return 0;
+    size_t room = tst_plain.room(TST_PART), at = 0;
+    uint8_t *a = malloc(room), *b = malloc(room);
+    for (size_t i = 0; a && b && i < n; i += TST_PART) {
+        later_t f = {{from ? from->left : 0, left_later}, from, i};
+        size_t len = encode_column(&tst_plain, s + i, n - i < TST_PART ? n - i : TST_PART, from ? &f.from : NULL, b, a, room);
+        if (!len || cap < 5 || at > cap - 5 || len > cap - 5 - at) { at = 0; break; }
+        at += put_num(out + at, len);
+        memcpy(out + at, a, len);
+        at += len;
+    }
+    free(a); free(b);
+    return at;
+}
+
+int tst_decode_parts(const uint8_t *in, size_t inlen, double *out, size_t n, tsj_from_t *from) {
+    size_t at = 0;
+    for (size_t i = 0; i < n; i += TST_PART) {
+        uint64_t len;
+        later_t f = {{from ? from->left : 0, left_later}, from, i};
+        if (get_num(in, inlen, &at, &len) || len > inlen - at) return -1;
+        if (decode_column(&tst_plain, in + at, (size_t)len, out + i, n - i < TST_PART ? n - i : TST_PART, from ? &f.from : NULL)) return -1;
+        at += (size_t)len;
+    }
+    return at == inlen ? 0 : -1;
+}
+
 static void *encode_groups(void *arg) {
     job_t *j = arg;
     size_t rows = rows_of(j->n, j->cols, 0), room = j->by->room(rows);
@@ -108,15 +175,9 @@ static void *encode_groups(void *arg) {
         }
         size_t used = 0;
         for (int c = 0; c < k; c++) {
-            size_t len = j->by->encode(col + (size_t)c * rows, rows_of(j->n, j->cols, first + c), buf + used, room);
-            if (!len) { spoil(j); break; }
             left_t f = {{first + c, left_of}, j, col, rows, first};
-            size_t with = len > 32 ? tsg_encode_joined(col + (size_t)c * rows, rows_of(j->n, j->cols, first + c), &f.from, other, room) : 0;
-            if (with && with + 1 < len) {
-                buf[used] = j->by->joined;
-                memcpy(buf + used + 1, other, with);
-                len = with + 1;
-            }
+            size_t len = encode_column(j->by, col + (size_t)c * rows, rows_of(j->n, j->cols, first + c), &f.from, other, buf + used, room);
+            if (!len) { spoil(j); break; }
             j->len[first + c] = len;
             used += len;
         }
@@ -135,13 +196,9 @@ static void *decode_groups(void *arg) {
     for (int g; (g = take(j)) >= 0; ) {
         int first = g * j->width, k = j->cols - first < j->width ? j->cols - first : j->width;
         for (int c = 0; c < k; c++) {
-            const uint8_t *p = j->at[first + c];
-            size_t len = j->len[first + c];
-            double *to = col + (size_t)c * rows;
-            size_t n = rows_of(j->n, j->cols, first + c);
             left_t f = {{first + c, left_of}, j, col, rows, first};
-            if (!len || p[0] == j->by->table ||       /* no table within a table */
-                (p[0] == j->by->joined ? tsg_decode_joined(p + 1, len - 1, to, n, &f.from) : j->by->decode(p, len, to, n)) != 0) {
+            if (decode_column(j->by, j->at[first + c], j->len[first + c], col + (size_t)c * rows,
+                              rows_of(j->n, j->cols, first + c), &f.from)) {
                 spoil(j); goto done;
             }
         }

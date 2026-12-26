@@ -114,3 +114,10 @@ table("related-cut", related, cut=5)
 table("related-few", [c[:150] for c in (related[3], related[4], related[5], related[6])])
 loud = [r.random() < 0.3 for _ in range(290)]
 table("related-loud", [[k * 5000 + r.randrange(-9000, 9000) / 8 if l else k * 5000 + r.randrange(2) / 8 for l in loud] for k in (1, 7)])
+# Two columns longer than a block without -x; what the second has to do with the
+# first is another thing in its second block.
+if not small:
+    k = 90000
+    lead = walk(k, 40, 9000)
+    table("turned", [[x / 10 for x in lead],
+                     [((x if i < 65536 else 30000 - 2 * x) + r.randrange(3)) / 8000 for i, x in enumerate(lead)]], by_itself=True)

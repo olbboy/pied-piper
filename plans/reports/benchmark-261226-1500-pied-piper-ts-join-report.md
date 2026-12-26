@@ -56,7 +56,7 @@ nso-mast-20hz từng thua Pcodec 20%, nay thua 0,6%. Phần lớn mức giảm �
 - **Riêng san-luc chiếm nửa phần lãi của tập A.** Bỏ bảng này thì tập A còn giảm 3,5%.
 - **Phần của cột khác:** nếu không cho dùng cột khác, cùng mã này chỉ giảm 1,23% trên tập A. Còn lại 5,3 điểm là nhờ đoán chéo.
 - **`-x`:** tập A 2.292.853 → 2.153.448 (−6,1%). 12 bảng gốc 28.213.208 → 24.930.014 (−11,6%), đo sau khi đã quyết định giữ. Không bảng nào lớn lên so với `-x` trước đây.
-- **`-x` không luôn nhỏ hơn chế độ thường:** ở pv2107-electrical nó ra 7.619.237 byte, lớn hơn 0,4%. Chưa tìm nguyên nhân. Mười một bảng kia nhỏ hơn chế độ thường 0,3–15%.
+- **`-x` không luôn nhỏ hơn chế độ thường:** ở pv2107-electrical nó ra 7.619.237 byte, lớn hơn 0,4%. **Đã sửa cùng ngày** ([báo cáo](benchmark-261226-1700-pied-piper-ts-parts-report.md)). Mười một bảng kia nhỏ hơn chế độ thường 0,3–15%.
 
 ## Đã làm gì
 

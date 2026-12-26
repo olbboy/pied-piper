@@ -64,6 +64,7 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 
 ## Đã xong
 
+- **`-x` không còn thua chế độ thường ở `ts`** (26/12/2026): cột dài được thử thêm cách chia đoạn; 12 bảng cảm biến với `-x` nhỏ thêm 0,67% ([báo cáo](plans/reports/benchmark-261226-1700-pied-piper-ts-parts-report.md)).
 - **`ts` đoán chéo giữa các cột** (26/12/2026): 12 bảng cảm biến thật nhỏ thêm 14,8%. Trượt mốc trên tập kiểm (1,0%, đòi 2%), giữ lại theo quyết định của chủ dự án. Còn mở: nén bảng chậm đi khoảng một nửa ([báo cáo](plans/reports/benchmark-261226-1500-pied-piper-ts-join-report.md)).
 - **`ts` tách bảng ra cột** (26/12/2026): file gộp cả bảng nhỏ đi 2,6 lần trên 12 bảng cảm biến thật, bằng nén từng cột ([báo cáo](plans/reports/benchmark-261226-0600-pied-piper-ts-table-report.md)).
 - **`ts` tìm lưới của cột** (26/12/2026): nhỏ hơn trước 28% trên 12 bảng cảm biến thật, và từ thua Pcodec thành nhỏ hơn nó ([báo cáo](plans/reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)).
