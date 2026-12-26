@@ -1,0 +1,37 @@
+/* ts_table.h — rows of several columns, one after the other, coded a column at
+ * a time.
+ *
+ * A temperature says little about the voltage stored next to it. Taken apart,
+ * each column gets its own grid, its own prediction and its own model, and comes
+ * out as small as it would from a file of its own. */
+#ifndef PP_TS_TABLE_H
+#define PP_TS_TABLE_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+#define TST_MAXCOLS 1024
+
+/* How many columns the numbers seem to have, going by up to three stretches of
+ * the file; 1 if they are better left alone. */
+typedef struct { const double *s; size_t n; } tst_part_t;
+int tst_columns(const tst_part_t *part, int nparts);
+
+/* What codes one column. `table` is the first byte its payloads have when they
+ * are tables themselves, which a column may not be. */
+typedef struct {
+    size_t (*room)(size_t n);
+    size_t (*encode)(const double *s, size_t n, uint8_t *out, size_t cap);
+    int    (*decode)(const uint8_t *in, size_t inlen, double *out, size_t n);
+    uint8_t table;
+} tst_coder_t;
+
+/* A whole number of rows, except that the last block of a file may end inside
+ * one. Returns the size, or 0 if it does not fit. */
+size_t tst_encode(const tst_coder_t *by, const double *s, size_t n, int cols,
+                  uint8_t *out, size_t cap, int threads);
+
+/* 0 on success, -1 on malformed input. */
+int tst_decode(const tst_coder_t *by, const uint8_t *in, size_t inlen, double *out, size_t n, int threads);
+
+#endif /* PP_TS_TABLE_H */

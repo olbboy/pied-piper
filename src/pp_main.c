@@ -38,6 +38,7 @@
 
 #include "crc32.h"
 #include "codec_ts.h"
+#include "ts_table.h"
 #include "codec_lz.h"
 #include "codec_vid.h"
 #include "y4m.h"
@@ -53,6 +54,7 @@
 #define MAX_THREADS 64
 
 #define TS_BLOCK_BYTES  (512u * 1024u)  /* 64Ki f64 samples */
+#define TS_TABLE_BYTES  (32u * 1024u * 1024u)   /* with columns: that much of each, up to this */
 #define LZ_BLOCK_BYTES  (1024u * 1024u)
 /* A model starts every block knowing nothing, and a mixing model has more to
  * learn, so its blocks are larger. -b trades the other way. */
@@ -76,6 +78,8 @@ typedef struct {
     int      codec;
     int      max;                 /* version 3 payloads */
     int      nthreads;
+    int      inner;               /* threads within a block, where a codec can use them */
+    int      cols;                /* ts: columns the numbers are rows of */
     int      nslots;              /* slots actually filled this wave */
     uint32_t block_bytes;
     uint32_t slot_cap;            /* capacity of each compressed slot */
@@ -140,6 +144,18 @@ static int pack_threads(int codec, int nthreads, uint32_t block_bytes) {
     return !IS_PACK(codec) || nthreads <= fit ? nthreads : fit < 1 ? 1 : fit;
 }
 
+/* A table is one large block, and its columns are what can be shared out. So few
+ * blocks at a time, and what threads are left over go inside them. */
+static int ts_threads(int nthreads, uint32_t block_bytes, int max, uint64_t nblocks, int *inner) {
+    int n = nthreads, fit = (int)(2 * TS_TABLE_BYTES / block_bytes);
+    if (block_bytes > (max ? MAX_BLOCK_BYTES : TS_BLOCK_BYTES)) {
+        if (n > fit) n = fit < 1 ? 1 : fit;
+        if ((uint64_t)n > nblocks) n = nblocks ? (int)nblocks : 1;
+    }
+    *inner = (nthreads + n - 1) / n;
+    return n;
+}
+
 typedef struct { wave_t *w; int tid; } warg_t;
 
 static void *wave_compress(void *p) {
@@ -152,10 +168,10 @@ static void *wave_compress(void *p) {
             w->crc[s] = w->codec == CODEC_VID ? vid_block_crc(w, src, len)
                                               : pp_crc32(0, src, len);
             r = bm_encode(w->codec, src, len, &w->geom, &w->vid[a->tid],
-                          slot_coded(w, s), w->slot_cap);
+                          w->cols, slot_coded(w, s), w->slot_cap, w->inner);
         } else if (w->codec == CODEC_TS) {
             w->crc[s] = pp_crc32(0, src, len);
-            r = ts_encode_f64((const double *)src, len / 8, slot_coded(w, s), w->slot_cap);
+            r = ts_encode_rows((const double *)src, len / 8, w->cols, slot_coded(w, s), w->slot_cap, w->inner);
         } else if (w->codec == CODEC_LZ) {
             w->crc[s] = pp_crc32(0, src, len);
             r = lz_encode(&w->lz[a->tid], src, len, slot_coded(w, s), w->slot_cap);
@@ -177,9 +193,9 @@ static void *wave_decompress(void *p) {
         uint64_t len = w->plain_len[s];
         int rc;
         if (w->max)
-            rc = bm_decode(w->codec, slot_coded(w, s), w->coded_len[s], dst, len, &w->geom);
+            rc = bm_decode(w->codec, slot_coded(w, s), w->coded_len[s], dst, len, &w->geom, w->inner);
         else if (w->codec == CODEC_TS)
-            rc = ts_decode_f64(slot_coded(w, s), w->coded_len[s], (double *)dst, len / 8);
+            rc = ts_decode_rows(slot_coded(w, s), w->coded_len[s], (double *)dst, len / 8, w->inner);
         else if (w->codec == CODEC_LZ)
             rc = lz_decode(slot_coded(w, s), w->coded_len[s], dst, len);
         else
@@ -195,6 +211,11 @@ static int wave_run(wave_t *w, void *(*fn)(void *)) {
     pthread_t th[MAX_THREADS];
     warg_t args[MAX_THREADS];
     int n = w->nthreads < w->nslots ? w->nthreads : w->nslots;
+    if (n == 1) {                       /* nothing to run beside */
+        args[0].w = w; args[0].tid = 0;
+        fn(&args[0]);
+        return w->error ? -1 : 0;
+    }
     for (int t = 0; t < n; t++) {
         args[t].w = w; args[t].tid = t;
         if (pthread_create(&th[t], NULL, fn, &args[t]) != 0) { n = t; break; }
@@ -213,6 +234,7 @@ static int wave_alloc(wave_t *w, int codec, int max, int nthreads, uint32_t bloc
     w->codec = codec;
     w->max = max;
     w->nthreads = nthreads;
+    w->inner = w->cols = 1;
     w->block_bytes = block_bytes;
     w->slot_cap = (uint32_t)(max ? bm_max_size(block_bytes)
                            : codec == CODEC_TS  ? ts_max_comp_size(block_bytes / 8)
@@ -325,6 +347,27 @@ static int vid_meta_read(const uint8_t *buf, uint32_t len, y4m_info_t *y) {
 
 /* ---------------- compress ---------------- */
 
+/* Columns in the first `bytes` of a file of doubles, from its start, middle and
+ * end. 1 also when it cannot be read; whoever reads it next will notice. */
+static int count_columns(FILE *f, uint64_t bytes) {
+    enum { PART = 327680 };                /* numbers; 320 rows of the widest table */
+    uint64_t n = bytes / 8;
+    int parts = n <= 65536 ? 1 : 3, cols = 1;
+    size_t len = (size_t)(parts == 1 ? n : n / 3 < PART ? n / 3 : PART);
+    double *b = malloc((size_t)parts * len * 8 + 8);
+    tst_part_t part[3];
+    int ok = b != NULL;
+    for (int i = 0; ok && i < parts; i++) {
+        uint64_t at = parts == 1 ? 0 : (n - len) / 2 * (uint64_t)i;
+        part[i].s = b + (size_t)i * len; part[i].n = len;
+        ok = fseek(f, (long)(at * 8), SEEK_SET) == 0 && fread(b + (size_t)i * len, 8, len, f) == len;
+    }
+    if (ok) cols = tst_columns(part, parts);
+    free(b);
+    rewind(f);
+    return cols;
+}
+
 static const char *codec_name(int codec) {
     return codec == CODEC_TS ? "ts" : codec == CODEC_LZ ? "lz"
          : codec == CODEC_VID ? "vid" : codec == CODEC_MP3 ? "mp3"
@@ -400,6 +443,7 @@ static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
     uint8_t meta[VID_META_FIXED + Y4M_MAX_HDR];
     uint32_t meta_len = 0;
     uint32_t block_bytes, tail = 0;
+    int cols = 1, inner = 1;
     uint64_t usable, nframes = 0;
 
     memset(&y4m, 0, sizeof y4m);
@@ -444,11 +488,18 @@ static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
         block_bytes = o->block_bytes ? o->block_bytes : IS_PACK(codec) ? BLOCK_BYTES_LIMIT
                     : max ? MAX_BLOCK_BYTES
                     : codec == CODEC_TS ? TS_BLOCK_BYTES : LZ_BLOCK_BYTES;
+        if (codec == CODEC_TS && (cols = count_columns(fi, orig)) > 1) {
+            uint32_t row = (uint32_t)cols * 8, most = max ? 2 * TS_TABLE_BYTES : TS_TABLE_BYTES;
+            if (!o->block_bytes) block_bytes = block_bytes < most / (uint32_t)cols ? block_bytes * (uint32_t)cols : most;
+            block_bytes = block_bytes < row ? row : block_bytes / row * row;
+        }
         /* one short block instead of a buffer nobody fills */
         if (max && orig < block_bytes) block_bytes = orig < 8 ? 8 : (uint32_t)((orig + 7) / 8 * 8);
         nthreads = pack_threads(codec, nthreads, block_bytes);
         tail = codec == CODEC_TS ? (uint32_t)(orig % 8) : 0;
         usable = orig - tail;
+        if (codec == CODEC_TS)
+            nthreads = ts_threads(nthreads, block_bytes, max, (usable + block_bytes - 1) / block_bytes, &inner);
     }
 
     uint64_t nblocks64 = (usable + block_bytes - 1) / block_bytes;
@@ -471,6 +522,7 @@ static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
         fprintf(stderr, "pp: out of memory for wave buffers\n");
         fclose(fi); fclose(fo); remove(outp); return 1;
     }
+    w.cols = cols; w.inner = inner;
     if (codec == CODEC_VID) {
         w.geom = y4m.geom;
         w.frame_bytes = (uint32_t)vid_frame_bytes(&y4m.geom);
@@ -581,8 +633,8 @@ static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
     free(table);
     wave_free(&w);
 
-    int verify = o->verify < 0 ? max : o->verify;
-    if (verify && read_archive(outp, NULL, inp, nthreads, 1, "v") != 0) {
+    int verify = o->verify < 0 ? max || codec == CODEC_TS : o->verify;
+    if (verify && read_archive(outp, NULL, inp, o->nthreads, 1, "v") != 0) {
         fprintf(stderr, "pp: %s did not read back as %s, removed. Please report this.\n",
                 outp, inp);
         remove(outp);
@@ -597,10 +649,13 @@ static int cmd_compress(const char *inp, const char *outp, const opts_t *o) {
                      max ? "+max" : "",
                      y4m.geom.w, y4m.geom.h, (unsigned long long)nframes, nblocks, nthreads,
                      verify ? " verified" : "");
-        else
-            snprintf(extra, sizeof extra, " | codec=%s%s blocks=%u threads=%d%s",
-                     codec_name(codec), max && !IS_SLOW(codec) ? "+max" : "",
-                     nblocks, nthreads, verify ? " verified" : "");
+        else {
+            char table[24] = "";
+            if (cols > 1) snprintf(table, sizeof table, " columns=%d", cols);
+            snprintf(extra, sizeof extra, " | codec=%s%s%s blocks=%u threads=%d%s",
+                     codec_name(codec), max && !IS_SLOW(codec) ? "+max" : "", table,
+                     nblocks, cols > 1 ? o->nthreads : nthreads, verify ? " verified" : "");
+        }
         report("c", inp, outp, orig, written, t1 - t0, extra);
     }
     return 0;
@@ -687,6 +742,7 @@ static int read_archive(const char *inp, const char *outp, const char *refp,
     }
 
     uint64_t usable, frame_bytes = 0;
+    int inner = 1;
     if (codec == CODEC_VID) {
         frame_bytes = vid_frame_bytes(&y4m.geom);
         uint64_t stride = frame_bytes + y4m.marker_len;
@@ -701,7 +757,8 @@ static int read_archive(const char *inp, const char *outp, const char *refp,
         nthreads = vid_threads(nthreads, block_bytes);
     } else {
         usable = orig - tail;
-        nthreads = pack_threads(codec, nthreads, block_bytes);
+        nthreads = codec == CODEC_TS ? ts_threads(nthreads, block_bytes, max, nblocks, &inner)
+                                     : pack_threads(codec, nthreads, block_bytes);
     }
     if ((uint64_t)nblocks * block_bytes < usable ||
         (nblocks && (uint64_t)(nblocks - 1) * block_bytes >= usable)) {
@@ -726,6 +783,7 @@ static int read_archive(const char *inp, const char *outp, const char *refp,
         fprintf(stderr, "pp: out of memory for wave buffers\n");
         free(table); fclose(fi); return 1;
     }
+    w.inner = inner;
     if (codec == CODEC_VID) {
         w.geom = y4m.geom;
         w.frame_bytes = (uint32_t)frame_bytes;
@@ -850,7 +908,7 @@ static void usage(void) {
         "       pp d [-t threads] [-q] <in> <out>      restore\n"
         "       pp t [-t threads] [-q] <in>            check an archive, write nothing\n"
         "       pp v [-t threads] [-q] <in> <original> compare it with the original\n"
-        "  -k   ts  = float64 time-series (delta / XOR)\n"
+        "  -k   ts  = float64 time-series, one column or rows of several\n"
         "       lz  = general bytes (LZSS + entropy-coded length and distance)\n"
         "       vid = raw planar video (MED spatial, temporal or motion prediction)\n"
         "       mp3 = MP3, rebuilt bit for bit on restore (slow, like -x)\n"
@@ -859,6 +917,7 @@ static void usage(void) {
         "       omitted: Y4M, MP3, JPEG and zip are recognised by content (the last two\n"
         "       up to 8 MB), .f64 by name, everything else is lz\n"
         "  -x   smallest output: context mixing, some 0.2 to 1 MB/s a thread, both ways\n"
+        "       (tables as text, such as CSV, go column by column)\n"
         "  -b   block size in MB for -x and mp3 (1 to 64, default 4; jpg and zip take\n"
         "       the whole file if they can). Larger is\n"
         "       smaller output, fewer blocks to run in parallel, and more memory\n"
@@ -866,7 +925,7 @@ static void usage(void) {
         "       (fmt = 420 | 422 | 444 | mono; omit for Y4M, which self-describes)\n"
         "  -t   worker threads (default: online CPU count, max %d)\n"
         "  --verify     read the archive back and compare before reporting success\n"
-        "               (always on for -x, mp3, jpg and zip unless --no-verify)\n"
+        "               (always on for ts, -x, mp3, jpg and zip unless --no-verify)\n"
         "  -q   quiet\n"
         "\n"
         "streaming: peak RAM is O(threads x block size), independent of file size.\n"

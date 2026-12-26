@@ -1,8 +1,8 @@
 CC      ?= cc
 CFLAGS  ?= -O2 -std=c99 -Wall -Wextra -pthread
 LDLIBS  ?= -lm
-SRC      = src/pp_main.c src/codec_ts.c src/codec_lz.c src/codec_vid.c \
-           src/block_max.c src/cm.c src/codec_cm.c src/codec_tsx.c src/codec_vidx.c \
+SRC      = src/pp_main.c src/codec_ts.c src/ts_grid.c src/ts_table.c src/codec_lz.c src/codec_vid.c \
+           src/block_max.c src/cm.c src/codec_cm.c src/codec_csv.c src/codec_tsx.c src/codec_vidx.c \
            src/codec_mp3.c src/mp3_parse.c src/mp3_predict.c \
            src/codec_pack.c src/codec_jpg.c src/jpg_parse.c src/codec_dfl.c src/deflate.c
 BIN      = pp
@@ -15,6 +15,8 @@ test: $(BIN)
 	sh tests/test-roundtrip.sh
 	sh tests/test-max.sh
 	sh tests/test-pack.sh
+	sh tests/test-csv.sh
+	sh tests/test-ts.sh
 
 # The same tests on a build that stops at any out-of-bounds access and any
 # undefined operation. The exit code sets that apart from a refused archive.
@@ -22,7 +24,8 @@ test-san: $(SRC) $(wildcard src/*.h)
 	$(CC) -g -O2 -std=c99 -Wall -Wextra -pthread -fsanitize=address,undefined \
 	    -fno-sanitize-recover=all -o pp-san $(SRC) $(LDLIBS)
 	export PP=./pp-san ASAN_OPTIONS=exitcode=99 UBSAN_OPTIONS=exitcode=99; \
-	    sh tests/test-roundtrip.sh && sh tests/test-max.sh && sh tests/test-pack.sh
+	    sh tests/test-roundtrip.sh && sh tests/test-max.sh && sh tests/test-pack.sh && sh tests/test-csv.sh && \
+	    sh tests/test-ts.sh
 
 # Damaged blocks against the decoder, with every out-of-bounds access and every
 # undefined operation turned into a failure.

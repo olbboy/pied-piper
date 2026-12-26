@@ -34,10 +34,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     case 0: ts_decode_f64(in, size, (double *)(void *)out, n / 8); break;
     case 1: lz_decode(in, size, out, n); break;
     case 2: vid_decode(in, size, out, n, &g); break;
-    case 3: bm_decode(CODEC_TS, in, size, out, n, &g); break;
-    case 4: bm_decode(CODEC_LZ, in, size, out, n, &g); break;
-    case 5: bm_decode(CODEC_VID, in, size, out, n, &g); break;
-    case 6: bm_decode(CODEC_MP3, in, size, out, n, &g); break;
+    case 3: bm_decode(CODEC_TS, in, size, out, n, &g, 1); break;
+    case 4: bm_decode(CODEC_LZ, in, size, out, n, &g, 1); break;
+    case 5: bm_decode(CODEC_VID, in, size, out, n, &g, 1); break;
+    case 6: bm_decode(CODEC_MP3, in, size, out, n, &g, 1); break;
     }
     free(in); free(out);
     return 0;

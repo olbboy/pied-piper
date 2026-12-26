@@ -2,16 +2,18 @@
 #include "block_max.h"
 #include "cm.h"
 #include "codec_cm.h"
+#include "codec_csv.h"
 #include "codec_mp3.h"
 #include "codec_pack.h"
 #include "codec_ts.h"
+#include "ts_table.h"
 #include "codec_tsx.h"
 #include "codec_vidx.h"
 #include <stdlib.h>
 #include <string.h>
 
 /* On disk: never renumber. */
-enum { M_RAW, M_TS, M_CM, M_TSX, M_VID, M_VIDX, M_MP3, M_PACK };
+enum { M_RAW, M_TS, M_CM, M_TSX, M_VID, M_VIDX, M_MP3, M_PACK, M_CSV, M_TABLE };
 
 void bm_init(void) { cm_init(); mp3c_init(); }
 
@@ -24,8 +26,18 @@ static void offer(race_t *r, int method, size_t len) {
     r->len = len + 1;
 }
 
+/* One column of a table goes through here again, by itself. */
+static size_t col_room(size_t n) { return bm_max_size(n * 8); }
+static size_t col_encode(const double *s, size_t n, uint8_t *out, size_t cap) {
+    return bm_encode(CODEC_TS, (const uint8_t *)s, n * 8, NULL, NULL, 1, out, cap, 1);
+}
+static int col_decode(const uint8_t *in, size_t inlen, double *out, size_t n) {
+    return bm_decode(CODEC_TS, in, inlen, (uint8_t *)out, n * 8, NULL, 1);
+}
+static const tst_coder_t one_column = {col_room, col_encode, col_decode, M_TABLE};
+
 size_t bm_encode(int codec, const uint8_t *in, size_t n, const vid_geom_t *g,
-                 vid_scratch_t *vs, uint8_t *out, size_t cap) {
+                 vid_scratch_t *vs, int cols, uint8_t *out, size_t cap, int threads) {
     if (cap < n + 1) return 0;
     /* A codec's own fallback may need a few bytes more than the block. */
     size_t room = n + 64;
@@ -37,7 +49,10 @@ size_t bm_encode(int codec, const uint8_t *in, size_t n, const vid_geom_t *g,
         offer(&r, method, (call)); if (r.len < was) stored = 0; } while (0)
     switch (codec) {
     case CODEC_TS:
+        if (cols > 1) TRY(M_TABLE, tst_encode(&one_column, (const double *)(const void *)in, n / 8, cols, to, room, threads));
+        if (cols > 1 && !stored) break;
         TRY(M_TS, ts_encode_f64((const double *)(const void *)in, n / 8, to, room));
+        TRY(M_TS, ts_encode_v1((const double *)(const void *)in, n / 8, to, room));
         TRY(M_TSX, tsx_encode_f64((const double *)(const void *)in, n / 8, to, room));
         /* not decimal underneath: bytes with a period of eight, then */
         if (stored || r.best[0] != M_TSX) TRY(M_CM, cmc_encode(in, n, to, room));
@@ -56,7 +71,11 @@ size_t bm_encode(int codec, const uint8_t *in, size_t n, const vid_geom_t *g,
     default:
         /* whatever lies around the finds goes through the same model */
         TRY(M_PACK, pack_encode(in, n, to, room, 0));
-        if (stored) TRY(M_CM, cmc_encode(in, n, to, room));
+        if (stored) {
+            int table = csv_probe(in, n);
+            if (table) TRY(M_CSV, csv_encode(in, n, to, room));
+            if (stored || table < 2) TRY(M_CM, cmc_encode(in, n, to, room));
+        }
     }
 #undef TRY
     if (stored) { out[0] = M_RAW; memcpy(out + 1, in, n); }
@@ -66,7 +85,7 @@ size_t bm_encode(int codec, const uint8_t *in, size_t n, const vid_geom_t *g,
 }
 
 int bm_decode(int codec, const uint8_t *in, size_t inlen, uint8_t *out, size_t n,
-              const vid_geom_t *g) {
+              const vid_geom_t *g, int threads) {
     if (inlen < 1) return n == 0 ? 0 : -1;
     int method = in[0];
     in++; inlen--;
@@ -78,7 +97,9 @@ int bm_decode(int codec, const uint8_t *in, size_t inlen, uint8_t *out, size_t n
         return 0;
     case M_CM:   return cmc_decode(in, inlen, out, n);
     case M_PACK: return pack_decode(in, inlen, out, n);
+    case M_CSV:  return csv_decode(in, inlen, out, n);
     case M_TS:   return codec == CODEC_TS ? ts_decode_f64(in, inlen, (double *)(void *)out, n / 8) : -1;
+    case M_TABLE: return codec == CODEC_TS ? tst_decode(&one_column, in, inlen, (double *)(void *)out, n / 8, threads) : -1;
     case M_TSX:  return codec == CODEC_TS ? tsx_decode_f64(in, inlen, (double *)(void *)out, n / 8) : -1;
     case M_VID:  return codec == CODEC_VID ? vid_decode(in, inlen, out, n, g) : -1;
     case M_VIDX: return codec == CODEC_VID ? vidx_decode(in, inlen, out, n, g) : -1;

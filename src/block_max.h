@@ -23,13 +23,14 @@
 void bm_init(void);                           /* idempotent; call before threads */
 static inline size_t bm_max_size(size_t n) { return n + 1; }
 
-/* `vs` is the vid scratch, needed for CODEC_VID only. Returns bytes written,
- * at most n + 1, or 0 if memory ran out. */
+/* `vs` is the vid scratch, needed for CODEC_VID only. `cols` is for CODEC_TS:
+ * the columns the numbers are rows of, or 1. `threads` may work on one block.
+ * Returns bytes written, at most n + 1, or 0 if memory ran out. */
 size_t bm_encode(int codec, const uint8_t *in, size_t n, const vid_geom_t *g,
-                 vid_scratch_t *vs, uint8_t *out, size_t cap);
+                 vid_scratch_t *vs, int cols, uint8_t *out, size_t cap, int threads);
 
 /* Decodes exactly n bytes. 0 on success, -1 on malformed input. */
 int bm_decode(int codec, const uint8_t *in, size_t inlen, uint8_t *out, size_t n,
-              const vid_geom_t *g);
+              const vid_geom_t *g, int threads);
 
 #endif /* PP_BLOCK_MAX_H */

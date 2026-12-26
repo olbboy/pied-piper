@@ -4,7 +4,7 @@
  * decisions a byte, most significant bit first.
  */
 #include "codec_cm.h"
-#include "cm.h"
+#include "cm_lines.h"
 #include <stdlib.h>
 
 #define NCTX   20                  /* hashed contexts */
@@ -13,10 +13,6 @@
 #define MM_MIN 6                   /* bytes that must agree before a repeat counts */
 #define MAX_STRIDE 4096             /* that cmc_stride looks for */
 
-/* Slots come in lines of sixteen: one nibble of one context, so a nibble costs
- * one cache miss per context. Slot 0 tells contexts apart: a 16-bit tag, and on
- * the line of a byte's first nibble also the last byte seen here and how many
- * times running it was that one. */
 typedef struct {
     cm_ac_t ac;
     cm_slot_t *slot;
@@ -62,20 +58,6 @@ static model_t *model_new(size_t n) {
     cm_apm_init(m->apm[0], 4096);
     cm_apm_init(m->apm[1], 4096);
     return m;
-}
-
-/* The line for a context, looking in two places and evicting the one that has
- * learned less. */
-CM_INLINE cm_slot_t *find(model_t *m, uint32_t h, uint32_t tag) {
-    tag &= 0xFFFF0000u;
-    cm_slot_t *a = m->slot + (size_t)(h & (m->lines - 1)) * 16;
-    if ((a[0] & 0xFFFF0000u) == tag) return a;
-    cm_slot_t *b = m->slot + (size_t)((h ^ 1) & (m->lines - 1)) * 16;
-    if ((b[0] & 0xFFFF0000u) == tag) return b;
-    if ((b[1] & 1023) < (a[1] & 1023)) a = b;
-    a[0] = tag;
-    for (int i = 1; i < 16; i++) a[i] = CM_SLOT_INIT;
-    return a;
 }
 
 /* The distance at which bytes most often equal themselves: a record length, an
@@ -156,7 +138,7 @@ static int code_block(model_t *m, uint8_t *buf, size_t from, size_t n, int strid
             if (b == 7 || b == 3)
                 for (int k = 0; k < NCTX; k++) {
                     uint32_t h = b == 7 ? ctx[k] : cm_hash(ctx[k], (uint32_t)c0);
-                    line[k] = find(m, h * 0x9E3779B1u >> 7, h);
+                    line[k] = cm_line(m->slot, m->lines, h * 0x9E3779B1u >> 7, h);
                     if (b == 7) head[k] = line[k];
                 }
             int node = b >= 4 ? c0 : (c0 & ((1 << (4 - 1 - b)) - 1)) | 1 << (3 - b);
@@ -230,12 +212,7 @@ static int code_block(model_t *m, uint8_t *buf, size_t from, size_t n, int strid
             c0 = c0 * 2 + bit;
         }
         buf[i] = (uint8_t)c0;
-        for (int k = 0; k < NCTX; k++) {
-            uint32_t hd = head[k][0], rc = hd >> 8 & 255;
-            if (rc && (hd & 255) == (uint32_t)(c0 & 255)) rc += rc < 255;
-            else rc = 1;
-            head[k][0] = (hd & 0xFFFF0000u) | rc << 8 | (uint32_t)(c0 & 255);
-        }
+        for (int k = 0; k < NCTX; k++) cm_line_seen(head[k], (uint32_t)(c0 & 255));
         if (m->ac.overflow) return -1;
         if (mlen) {
             if (want == (c0 & 255)) { mptr++; if (mlen < 65535) mlen++; }

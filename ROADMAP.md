@@ -44,11 +44,17 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 
 ## 7. Dữ liệu thật
 
-**Đã biết:** telemetry hiện chỉ đo trên corpus tổng hợp, video mới có hai clip quay thật, và cả 15 file MP3 độc lập loại MPEG-1 đều do LAME tạo ra.
+**Đã biết:** cảm biến đã đo trên 12 bảng thật ([báo cáo](plans/reports/benchmark-261225-2000-pied-piper-real-sensor-data-report.md)), nhưng 8 bảng là điện mặt trời. Video mới có hai clip quay thật, và cả 15 file MP3 độc lập loại MPEG-1 đều do LAME tạo ra.
 
-**Mốc:** có dữ liệu thật, tải lại được, cho mỗi loại. Ai có dữ liệu cảm biến chia sẻ được thì đây là đóng góp rất giá trị.
+**Mốc:** có dữ liệu thật, tải lại được, cho mỗi loại. Ai có số đo từ nhà máy, máy rung hay thiết bị y tế chia sẻ được thì đây là đóng góp rất giá trị.
 
-## 8. Việc nhỏ hơn
+## 8. Cảm biến: tốc độ và phần còn thua
+
+**Đã biết:** từ 26/12/2026, `ts` nén từng cột nhỏ hơn Pcodec mức 8: 17,5% trên 12 bảng gốc và 4,1% trên 9 bảng giữ riêng để kiểm ([báo cáo](plans/reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)). Bảng nhiều cột trong một file nay nhỏ bằng nén từng cột ([báo cáo](plans/reports/benchmark-261226-0600-pied-piper-ts-table-report.md)). Nó giải chậm hơn khoảng 10 lần, thua ở hai bảng (nso-mast-20hz +20%, wearable-bvp +10,7%), và bỏ sót một bảng khi dò số cột (pv2107-meter, +7,1%).
+
+**Mốc:** không thua Pcodec mức 8 ở bảng nào, đo trên dữ liệu chưa dùng để chỉnh. Mốc xa hơn là OpenZL có huấn luyện: còn nhỏ hơn `ts` 2,3% trên 10 bảng và giải nhanh hơn khoảng 5 lần (`-x` nay nhỏ hơn nó 12%, nhưng chậm hơn hàng trăm lần). Cách làm: [ba giai đoạn; xong giai đoạn 1 và phần tách cột của giai đoạn 2](plans/plan-261225-ts-three-stages.md).
+
+## 9. Việc nhỏ hơn
 
 - `vid`: bù chuyển động một phần tư pixel, khối nhỏ hơn 16×16
 - `ts`: đường riêng cho cột timestamp int64
@@ -56,7 +62,10 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 
 ## Đã xong
 
-- **JPEG** (25/12/2026): giảm 22,19% trên 54 ảnh của mốc, Lepton 18,30%.
+- **`ts` tách bảng ra cột** (26/12/2026): file gộp cả bảng nhỏ đi 2,6 lần trên 12 bảng cảm biến thật, bằng nén từng cột ([báo cáo](plans/reports/benchmark-261226-0600-pied-piper-ts-table-report.md)).
+- **`ts` tìm lưới của cột** (26/12/2026): nhỏ hơn trước 28% trên 12 bảng cảm biến thật, và từ thua Pcodec thành nhỏ hơn nó ([báo cáo](plans/reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)).
+- **CSV theo cột** (25/12/2026): `-x` nhỏ hơn trước 31% trên 9 file cảm biến thật, 238 MB, và nhỏ hơn `xz` 53% ([báo cáo](plans/reports/benchmark-261225-2100-pied-piper-csv-codec-report.md)). Còn mở: tốc độ, hiện 0,2–1 MB/s.
+- **JPEG** (25/12/2026): giảm 22,19% trên 54 ảnh của mốc, Lepton 18,30%. Tốc độ 0,21 MB/s, Lepton 8 MB/s.
 
 ## Đã thử và bỏ
 
