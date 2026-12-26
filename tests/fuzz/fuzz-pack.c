@@ -12,10 +12,10 @@
 #include <string.h>
 #include <stdio.h>
 
-static size_t copy_encode(int text, const uint8_t *dict, size_t nd, const uint8_t *in, size_t n,
+static size_t copy_encode(int how, size_t most, const uint8_t *dict, size_t nd, const uint8_t *in, size_t n,
                           const cmc_seg_t *seg, size_t nseg, uint8_t *out, size_t cap) {
     size_t sum = 0;
-    (void)text; (void)dict; (void)nd;
+    (void)how; (void)most; (void)dict; (void)nd;
     for (size_t i = 0; i < nseg; i++) {
         if (seg[i].stride < 2 || seg[i].stride > CMC_MAX_STRIDE || seg[i].unit < 1 || seg[i].unit >= seg[i].stride) __builtin_trap();
         sum += seg[i].len;
@@ -25,9 +25,9 @@ static size_t copy_encode(int text, const uint8_t *dict, size_t nd, const uint8_
     memcpy(out, in, n);
     return n;
 }
-static int copy_decode(int text, const uint8_t *dict, size_t nd, const uint8_t *in, size_t inlen,
+static int copy_decode(int how, size_t most, const uint8_t *dict, size_t nd, const uint8_t *in, size_t inlen,
                        const cmc_seg_t *seg, size_t nseg, uint8_t *out, size_t n) {
-    (void)text; (void)dict; (void)nd; (void)seg; (void)nseg;
+    (void)how; (void)most; (void)dict; (void)nd; (void)seg; (void)nseg;
     if (inlen != n) return -1;
     memcpy(out, in, n);
     return 0;

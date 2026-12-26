@@ -127,6 +127,7 @@ struct dflc_model {
     cm_tree_t t;
     find_t    f;
     dpt_t    *path;            /* NULL until a stream needs it */
+    size_t    room;            /* data it may still be used on */
     uint32_t  hist;            /* one bit a token: did it go as foreseen? */
     int       lastkind, lastrank;
 };
@@ -146,6 +147,8 @@ void dflc_free(dflc_model_t *m) {
     if (!m) return;
     free(m->f.head); free(m->f.prev); dpt_free(m->path); free(m);
 }
+
+void dflc_limit(dflc_model_t *m, size_t most) { m->room = most; }
 
 static uint32_t flag(dflc_model_t *m, cm_ac_t *ac, uint32_t v, int id, uint32_t c) {
     const uint32_t x[CT_N] = {0, c, c + 1000, m->hist & 1};
@@ -609,7 +612,7 @@ int dflc_encode(dflc_model_t *m, cm_ac_t *ac, const dfl_t *d, int wbits) {
     if (param < 20 && d->nblk > 1 && d->blk[0].count == 32767) param += 20;
     /* worth a look unless zlib explains nearly all of it */
     size_t few = d->ntok < 6000 ? d->ntok : 6000;
-    int fits = bad > 8 && bad * 400 > few && (m->path || (m->path = dpt_new()) != NULL);
+    int fits = bad > 8 && bad * 400 > few && d->n <= m->room && (m->path || (m->path = dpt_new()) != NULL);
     for (size_t b = 0; b < d->nblk && fits; b++) fits = covers(d, &d->blk[b]) <= DPT_MAX_BLOCK;
     int rule = -1;
     if (fits) rule = find_rule(m, d, wbits, 30000, misses(m, d, wbits, param, 30000, ~(size_t)0));
@@ -625,6 +628,7 @@ int dflc_encode(dflc_model_t *m, cm_ac_t *ac, const dfl_t *d, int wbits) {
         free(was); free(sink);
         if (!was || !sink) return -1;
     }
+    if (param >= RULE0) m->room -= d->n;
     return run_either(m, ac, d, wbits, param);
 }
 
@@ -634,7 +638,8 @@ int dflc_decode(dflc_model_t *m, cm_ac_t *ac, const uint8_t *plain, size_t nplai
     int param = (int)cm_tree_code(&m->t, ac, 0, 6, F_PARAM, c);
     dfl_wr_t w = {out, n, 0, 0, 0, 0};
     if (param >= RULE0 && param < RULE0 + DPT_RULES) {
-        if (!m->path && !(m->path = dpt_new())) return -1;
+        if (nplain > m->room || (!m->path && !(m->path = dpt_new()))) return -1;
+        m->room -= nplain;
         return run_paths(m, ac, NULL, plain, nplain, wbits, param - RULE0, &w);
     }
     if (param >= RULE0 || param % 10 == 0) return -1;
