@@ -22,7 +22,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (data[5] & 1) g.cw = (g.w + 1) / 2;
     if (data[5] & 1) g.ch = (g.h + 1) / 2;
     if (data[5] & 2) { g.cw = g.w; g.ch = g.h; }
-    if (sel == 3 || sel == 4) n &= 1023;    /* slow under instrumentation */
+    if (sel == 4) n &= 1023;                /* slow under instrumentation */
+    if (sel == 3) n &= 4095;                /* so is this, but ts_mix.c wants 128 rows */
     if (sel >= 5) n &= 2047;
     /* the lengths the container would let through */
     if (sel == 2 || sel == 5) n -= n % vid_frame_bytes(&g);

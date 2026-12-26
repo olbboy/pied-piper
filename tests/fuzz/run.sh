@@ -16,6 +16,9 @@ if command -v ffmpeg >/dev/null && ffmpeg -loglevel quiet -encoders | grep -q li
     ffmpeg -loglevel error -y -f lavfi -i "sine=f=330:d=1" -ar 22050 -c:a libmp3lame -b:a 32k "$TD/fx/b.mp3" </dev/null
 fi
 python3 tests/fuzz/gen_seeds.py ./pp "$TD/fx" "$TD/seeds"
+${CC:-cc} -O2 -std=c99 -pthread -o "$TD/mix" tests/mix.c $(ls src/*.c | grep -v pp_main) -lm
+MIX_SEEDS="$TD/seeds/block" "$TD/mix" "$TD/fx/echo.f64:2" "$TD/fx/table-7.f64:7" "$TD/fx/related.f64:11" "$TD/fx/holes.f64" \
+    "$TD/fx/step-lost.f64" "$TD/fx/tiny.f64" "$TD/fx/few-levels.f64" "$TD/fx/float32-raw.f64" "$TD/fx/computed.f64"
 cp tests/fuzz/found/*.pp "$TD/seeds/archive/"
 python3 - "$TD" <<'EOF'
 import base64, io, sys, zipfile

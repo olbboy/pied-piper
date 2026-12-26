@@ -21,7 +21,7 @@ run ts1 "$C/step-600.f64" ts1 "$C/step-rounded.f64" ts1 "$C/few-levels.f64" ts1 
 run 70x45 "$TD/v"
 python3 tests/gen_video.py loud > "$TD/loud"; run 48x32 "$TD/loud"
 run ts1 "$C/table-7.f64" ts1 "$C/table-300.f64" ts "$C/table-7.f64"
-run ts1 "$C/related.f64" ts "$C/related.f64"
+run ts1 "$C/related.f64" ts "$C/related.f64" ts "$C/echo.f64"
 mkdir "$TD/small"; python3 tests/gen_packed.py "$TD/small" small; P="$TD/small"
 run zip "$P/j-420.jpg" zip "$P/j-prog-restart.jpg" zip "$P/z-picture.png"
 run zip "$P/z-document.docx" zip "$P/z-window.zz"

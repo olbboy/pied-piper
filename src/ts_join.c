@@ -140,6 +140,7 @@ static void add_lively(int32_t *sum, const int32_t *x, size_t n) {
 
 void tsj_weigh_lean(tsj_rule_t *r, int by, size_t n) {
     if (!by) { free(r->lean); r->lean = NULL; return; }
+    if (!r->lean && !(r->lean = malloc((n + 1) * sizeof *r->lean))) return;
     for (size_t i = 0; i < n; i++) r->lean[i] = (int16_t)(r->live[i] * by / (8 * r->nlive));
 }
 

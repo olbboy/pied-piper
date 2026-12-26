@@ -23,13 +23,13 @@ int tst_columns(const tst_part_t *part, int nparts);
  * already, in len bytes, to be replaced if there is something smaller. `table` is
  * the first byte its payloads have when they are tables themselves, which a
  * column may not be, and `joined` one they never have: it marks a column coded
- * with the help of others. So is `parts`, for one that tst_encode_parts() made;
- * 0 if that is not to be tried. */
+ * with the help of others. So are `parts`, for one that tst_encode_parts() made,
+ * and `mixed`, for tsg_write_mixed(); 0 if that is not to be tried. */
 typedef struct {
     size_t (*room)(size_t n);
     size_t (*encode)(const double *s, size_t n, tsg_column_t *c, size_t len, uint8_t *out, size_t cap);
     int    (*decode)(const uint8_t *in, size_t inlen, double *out, size_t n);
-    uint8_t table, joined, parts;
+    uint8_t table, joined, parts, mixed;
 } tst_coder_t;
 
 /* A whole number of rows, except that the last block of a file may end inside
