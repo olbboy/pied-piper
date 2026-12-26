@@ -65,8 +65,12 @@ size_t ts_encode_f64(const double *samples, size_t n, uint8_t *out, size_t cap);
 /* The same with the first version of the format only. */
 size_t ts_encode_v1(const double *samples, size_t n, uint8_t *out, size_t cap);
 
+/* Rows of `cols` columns, each column on its own; see ts_table.h. */
+size_t ts_encode_rows(const double *samples, size_t n, int cols, uint8_t *out, size_t cap, int threads);
+
 /* Decode exactly n samples. Returns 0 on success, -1 on malformed input. */
 int ts_decode_f64(const uint8_t *in, size_t inlen, double *out, size_t n);
+int ts_decode_rows(const uint8_t *in, size_t inlen, double *out, size_t n, int threads);
 
 /* The integer behind each decimal sample, for codec_tsx.c. exc[i] marks the
  * samples that have none at the chosen scale 10^k; q[i] then repeats the last

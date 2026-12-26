@@ -64,3 +64,25 @@ for k, v in (("empty", NAN), ("zero", 0.0), ("minus-zero", -0.0), ("same", 21.37
 for n in (1, 2, 3, 5, 9, 17, 50):
     put("short-%02d" % n, [x / 100 for x in w[:n]])
     put("short-odd-%02d" % n, [NAN if i % 3 == 1 else x / 7 for i, x in enumerate(w[:n])])
+
+# Tables: rows of columns that have nothing to do with each other, one after the
+# other, and each of those columns again by itself.
+def table(name, cols, by_itself=False, cut=0):
+    v = [x for row in zip(*cols) for x in row]
+    put(name, v[:len(v) - cut])
+    if by_itself:
+        for i, c in enumerate(cols):
+            put("%s.%d" % (name, i), c)
+
+
+m = 400 if small else 20000
+seven = [[1.7e9 + 60 * i for i in range(m)],
+         [x / 100 for x in walk(m, 30, 23000)],
+         [x / 600 for x in walk(m, 9, 8000)],
+         [NAN if r.random() < 0.2 else x / 1000 for x in walk(m, 5, 400)],
+         [50.0] * m,
+         [f32(x * 0.1) for x in walk(m, 50, 0)],
+         [float(i // 50 % 2) for i in range(m)]]
+table("table-7", seven, by_itself=True)
+table("table-7-cut", seven, cut=4)
+table("table-300", [[(k * 1000 + x) / (10.0 ** (k % 4)) for x in walk(m // 40, 3 + k % 9, 50 * k)] for k in range(300)])

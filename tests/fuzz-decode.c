@@ -1,15 +1,18 @@
 /* fuzz-decode.c — hands damaged version 3 blocks to the decoder.
  *
- * usage: fuzz-decode <rounds> <ts|ts1|lz|mp3|zip|WxH> <file> [<codec> <file> ...]
+ * usage: fuzz-decode <rounds> <ts|ts1|mixed|lz|mp3|zip|WxH> <file> [<codec> <file> ...]
  *
- * ts1 is ts without -x, behind the same method byte. For each file: the block must round-trip, and then `rounds` damaged copies of
- * it (flipped bits, cut ends, random stretches, a wrong method byte) must each
- * come back as an error or as some output of the right length. Which of the two
+ * ts1 is ts without -x, behind the same method byte; mixed is ts with -x, told
+ * that the numbers are one column. For each file: the block must round-trip, and
+ * then `rounds` damaged copies of it (flipped bits, cut ends, random stretches, a
+ * wrong method byte) must each come back as an error or as some output of the
+ * right length. Which of the two
  * is the CRC's business; what this looks for is a crash, a hang, or a read or
  * write outside a buffer, so build it with -fsanitize=address,undefined. Every
  * buffer is allocated at its exact size for the same reason. */
 #include "../src/block_max.h"
 #include "../src/codec_ts.h"
+#include "../src/ts_table.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,7 +27,7 @@ int main(int argc, char **argv) {
     for (int a = 2; a + 1 < argc; a += 2) {
         const char *k = argv[a];
         vid_geom_t g = {0, 0, 0, 0};
-        int codec = !strcmp(k, "ts") || !strcmp(k, "ts1") ? CODEC_TS : !strcmp(k, "lz") ? CODEC_LZ
+        int codec = !strcmp(k, "ts") || !strcmp(k, "ts1") || !strcmp(k, "mixed") ? CODEC_TS : !strcmp(k, "lz") ? CODEC_LZ
                   : !strcmp(k, "mp3") ? CODEC_MP3 : !strcmp(k, "zip") ? CODEC_ZIP : CODEC_VID;
         FILE *f = fopen(argv[a + 1], "rb");
         if (!f) { perror(argv[a + 1]); return 2; }
@@ -45,16 +48,18 @@ int main(int argc, char **argv) {
         vid_scratch_t vs;
         if (codec == CODEC_VID && vid_scratch_init(&vs, n, fb, 0)) return 2;
         size_t c;
+        tst_part_t all = {(const double *)(void *)in, n / 8};
+        int cols = codec == CODEC_TS && strcmp(k, "mixed") ? tst_columns(&all, 1) : 1;
         if (!strcmp(k, "ts1")) {
             enc[0] = 1;
-            c = 1 + ts_encode_f64((const double *)(void *)in, n / 8, enc + 1, n * 2 + 299);
-        } else c = bm_encode(codec, in, n, &g, &vs, enc, n + 1);
+            c = 1 + ts_encode_rows((const double *)(void *)in, n / 8, cols, enc + 1, n * 2 + 299, 1);
+        } else c = bm_encode(codec, in, n, &g, &vs, cols, enc, n + 1, 1);
         if (codec == CODEC_VID) vid_scratch_free(&vs);
-        if (!c || bm_decode(codec, enc, c, out, n, &g) || memcmp(in, out, n)) {
+        if (!c || bm_decode(codec, enc, c, out, n, &g, 1) || memcmp(in, out, n)) {
             fprintf(stderr, "FAIL: %s does not round-trip\n", argv[a + 1]);
             return 1;
         }
-        printf("  %s: method %d, %zu -> %zu\n", argv[a + 1], enc[0], n, c);
+        printf("  %s: method %d, %d column%s, %zu -> %zu\n", argv[a + 1], enc[0], cols, cols > 1 ? "s" : "", n, c);
         for (int r = 0; r < rounds; r++) {
             size_t len = c;
             if (r % 4 == 1) len = rnd() % c;
@@ -68,7 +73,7 @@ int main(int argc, char **argv) {
             }
             /* early bytes steer the most, so aim there too */
             if (r % 4 == 3) bad[rnd() % (len < 24 ? len : 24)] = r % 8 == 3 ? (uint8_t)(rnd() % 9) : (uint8_t)rnd();
-            refused += bm_decode(codec, bad, len, out, n, &g) != 0;
+            refused += bm_decode(codec, bad, len, out, n, &g, 1) != 0;
             total++;
             free(bad);
         }

@@ -41,12 +41,36 @@ done
 [ "$(size "$TD/rt-one-empty.pp")" -le 100 ] && [ "$(size "$TD/rt-one-same.pp")" -le 100 ] || fail "a column of one value"
 ok "a column of nothing, or of one value, is under 100 bytes"
 
+# a table is taken apart, and costs no more than its columns in files of their own
+sum=0; for i in 0 1 2 3 4 5 6; do sum=$((sum + $(size "$TD/rt-table-7.$i.pp"))); done
+[ $(($(size "$TD/rt-table-7.pp") * 100)) -le $((sum * 101)) ] || fail "table-7: $(size "$TD/rt-table-7.pp") bytes, columns $sum"
+for f in table-7:7 table-7-cut:7 table-300:300 rows-of-3:3; do
+    $PP c -t 2 -k ts "$TD/in/${f%:*}.f64" "$TD/a.pp" 2>&1 | grep -q "columns=${f#*:} " || fail "${f%:*}: columns not found"
+done
+$PP c -t 2 -k ts "$TD/in/decimals.f64" "$TD/a.pp" 2>&1 | grep -q "columns=" && fail "columns found in a single one"
+{ cat "$TD/in/table-7-cut.f64"; printf 'abc'; } > "$TD/in/table-tail"
+for k in "" "-x"; do
+    [ -z "$k" ] && t="table-7-cut.f64 table-tail table-300.f64" || t="table-7-cut.f64"
+    for f in $t; do
+        s=$TD/in/$f; [ -z "$k" ] || { s=$TD/small.f64; head -c 100000 "$TD/in/$f" > "$s"; }
+        for n in 1 3 8; do $PP c -q -t $n $k -k ts "$s" "$TD/t$n.pp"; done
+        cmp -s "$TD/t1.pp" "$TD/t3.pp" && cmp -s "$TD/t1.pp" "$TD/t8.pp" || fail "$f $k: depends on the number of threads"
+        for n in 1 5; do $PP d -q -t $n "$TD/t1.pp" "$TD/o" && cmp -s "$s" "$TD/o" || fail "$f $k: round trip"; done
+    done
+done
+ok "a table is taken apart into its columns, cut short or not, by any number of threads"
+
 # archives written before ts_grid.c
 base64 -d < tests/ts-v1.b64 > "$TD/v1.tar" && (cd "$TD" && gzip -dc v1.tar | tar xf -)
 for f in decimals holes noise; do
     $PP d -q "$TD/v1/$f.pp" "$TD/o" && cmp -s "$TD/v1/$f.f64" "$TD/o" || fail "old archive $f"
 done
-ok "archives of the first version are read"
+# and before ts_table.c: rows of three in one stream, rows of seven through codec_tsx.c
+base64 -d < tests/ts-v2.b64 > "$TD/v2.tar" && (cd "$TD" && gzip -dc v2.tar | tar xf -)
+for f in rows-of-3.pp:rows-of-3 table-7-x.pp:table-7; do
+    $PP d -q "$TD/v2/${f%:*}" "$TD/o" && cmp -s "$TD/v2/${f#*:}.f64" "$TD/o" || fail "old archive ${f%:*}"
+done
+ok "archives of earlier versions are read"
 
 for f in step-600 few-levels rows-with-holes changes; do
     $PP c -q -t 1 -k ts "$TD/in/$f.f64" "$TD/a.pp"; $PP c -q -t 4 -k ts "$TD/in/$f.f64" "$TD/b.pp"
@@ -62,12 +86,12 @@ from concurrent.futures import ThreadPoolExecutor
 pp, td = sys.argv[1:]
 r = random.Random(3)
 jobs = []
-for name in ("step-600", "step-rounded", "few-levels", "float32", "bad-values", "rows-with-holes", "one-same"):
+for name in ("step-600", "step-rounded", "few-levels", "float32", "bad-values", "rows-with-holes", "one-same", "table-7", "table-300"):
     arc, src = td + "/x.pp", td + "/small/" + name + ".f64"
     orig = open(src, "rb").read()
     subprocess.run([pp, "c", "-q", "-k", "ts", src, arc], check=True)
     good = open(arc, "rb").read()
-    assert good[40] in (2, 3) or name == "bad-values", name
+    assert good[40] in (2, 3, 4) or name == "bad-values", name
     for i in range(48):
         d = bytearray(good)
         if i % 4 == 3:

@@ -46,8 +46,9 @@ for n in ("tidy", "ragged", "quotes", "odd-numbers", "odd-times", "products", "u
     if os.path.exists(p):
         cases.append((n, open(p, "rb").read()[:1000], None, 4))
 for n in ("step-600", "step-rounded", "few-levels", "float32", "holes", "rows-of-3", "rows-with-holes", "bad-values",
-          "one-same", "clock-uneven", "changes"):
-    cases.append((n, open(os.path.join(fx, n + ".f64"), "rb").read()[:4000], 0, None))
+          "one-same", "clock-uneven", "changes",
+          "table-7", "table-300"):
+    cases.append((n, open(os.path.join(fx, n + ".f64"), "rb").read()[:9600 if n == "table-300" else 4000], 0, 3 if n == "table-7" else None))
 for n in sorted(os.listdir(fx)):
     if n.endswith(".mp3"):
         cases.append((n, open(os.path.join(fx, n), "rb").read()[:2000], None, 6))

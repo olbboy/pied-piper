@@ -1,7 +1,7 @@
 CC      ?= cc
 CFLAGS  ?= -O2 -std=c99 -Wall -Wextra -pthread
 LDLIBS  ?= -lm
-SRC      = src/pp_main.c src/codec_ts.c src/ts_grid.c src/codec_lz.c src/codec_vid.c \
+SRC      = src/pp_main.c src/codec_ts.c src/ts_grid.c src/ts_table.c src/codec_lz.c src/codec_vid.c \
            src/block_max.c src/cm.c src/codec_cm.c src/codec_csv.c src/codec_tsx.c src/codec_vidx.c \
            src/codec_mp3.c src/mp3_parse.c src/mp3_predict.c \
            src/codec_pack.c src/codec_jpg.c src/jpg_parse.c src/codec_dfl.c src/deflate.c

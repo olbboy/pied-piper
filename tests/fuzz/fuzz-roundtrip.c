@@ -19,6 +19,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     int sel = data[0] % 7;
     vid_geom_t g = {data[1] % 40 + 1, data[2] % 40 + 1, 0, 0};
     if (data[0] & 128) { g.cw = (g.w + 1) / 2; g.ch = (g.h + 1) / 2; }
+    int cols = data[1] % 20 + 1;                /* of ts, any number will do */
     data += 3; size -= 3;
     size_t fb = vid_frame_bytes(&g), n = size;
     if (sel == 0 || sel == 3) n -= n % 8;
@@ -30,17 +31,17 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     vid_scratch_t vs;
     if ((sel == 2 || sel == 5) && vid_scratch_init(&vs, n, fb, n == fb)) abort();
     static const int codec[] = {0, 0, 0, CODEC_TS, CODEC_LZ, CODEC_VID, CODEC_MP3};
-    if (sel == 0) c = ts_encode_f64((const double *)(void *)in, n / 8, enc, cap);
+    if (sel == 0) c = ts_encode_rows((const double *)(void *)in, n / 8, cols, enc, cap, 1);
     if (sel == 1) c = lz_encode(&lz, in, n, enc, cap);
     if (sel == 2) c = vid_encode(&vs, in, n, &g, enc, cap);
-    if (sel >= 3) c = bm_encode(codec[sel], in, n, &g, &vs, enc, n + 1);
+    if (sel >= 3) c = bm_encode(codec[sel], in, n, &g, &vs, cols, enc, n + 1, 1);
     if (sel == 2 || sel == 5) vid_scratch_free(&vs);
     uint8_t *tight = malloc(c ? c : 1);
     memcpy(tight, enc, c);
     int rc = sel == 0 ? ts_decode_f64(tight, c, (double *)(void *)out, n / 8)
            : sel == 1 ? lz_decode(tight, c, out, n)
            : sel == 2 ? vid_decode(tight, c, out, n, &g)
-                      : bm_decode(codec[sel], tight, c, out, n, &g);
+                      : bm_decode(codec[sel], tight, c, out, n, &g, 1);
     if (!c || rc || memcmp(in, out, n)) {
         fprintf(stderr, "codec %d does not round-trip %zu bytes\n", sel, n);
         abort();
