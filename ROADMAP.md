@@ -54,7 +54,7 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 
 **Đã biết:** từ 26/12/2026, `ts` nén từng cột nhỏ hơn Pcodec mức 8: 17,5% trên 12 bảng gốc và 4,1% trên 9 bảng giữ riêng để kiểm ([báo cáo](plans/reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)). Cả bảng trong một file, có đoán chéo giữa các cột, thì nhỏ hơn 29,7% và 5,1% ([báo cáo](plans/reports/benchmark-261226-1500-pied-piper-ts-join-report.md)). Nó giải chậm hơn khoảng 15 lần, thua ở hai bảng (nso-mast-20hz +0,6%, wearable-bvp +10,7%), và bỏ sót một bảng khi dò số cột (pv2107-meter, +7,1%).
 
-**Mốc:** không thua Pcodec mức 8 ở bảng nào, đo trên dữ liệu chưa dùng để chỉnh. Mốc xa hơn là OpenZL có huấn luyện: nay lớn hơn `ts` 14,8% trên 10 bảng nó chạy được, nhưng vẫn nhỏ hơn ở pv2105-inverter và pv2107-meter, và giải nhanh hơn nhiều. Cách làm: [ba giai đoạn; xong giai đoạn 1 và 2, giai đoạn 2 trượt một mốc](plans/plan-261225-ts-three-stages.md).
+**Mốc:** không thua Pcodec mức 8 ở bảng nào, đo trên dữ liệu chưa dùng để chỉnh. Mốc xa hơn là OpenZL có huấn luyện: nay lớn hơn `ts` 14,8% trên 10 bảng nó chạy được, nhưng vẫn nhỏ hơn ở pv2105-inverter và pv2107-meter, và giải nhanh hơn nhiều. Cách làm: [ba giai đoạn; xong giai đoạn 1 và 2, giai đoạn 2 trượt một mốc, giai đoạn 3 đã thử và bỏ](plans/plan-261225-ts-three-stages.md).
 
 ## 9. Việc nhỏ hơn
 
@@ -75,3 +75,5 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 ## Đã thử và bỏ
 
 Trước khi bắt đầu, xin xem [docs/pied-piper-compressor.md](docs/pied-piper-compressor.md) và mục 8 của [báo cáo gần nhất](plans/reports/benchmark-261225-1130-pied-piper-context-mixing-mp3-verify-report.md). Nhiều ý tưởng nghe hợp lý đã được đo và không có lãi.
+
+- **SSM siêu nhỏ trong `-x`** (26/12/2026): chỉ thêm khoảng 0,2% trên tập dữ liệu dùng để chỉnh, mốc là 2%, và chỉ hoà với các bộ đoán thông thường cùng chi phí ([báo cáo](plans/reports/research-261226-2200-pied-piper-ts-ssm-report.md)).
