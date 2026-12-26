@@ -908,7 +908,7 @@ static void usage(void) {
         "       pp d [-t threads] [-q] <in> <out>      restore\n"
         "       pp t [-t threads] [-q] <in>            check an archive, write nothing\n"
         "       pp v [-t threads] [-q] <in> <original> compare it with the original\n"
-        "  -k   ts  = float64 time-series (delta / XOR)\n"
+        "  -k   ts  = float64 time-series, one column or rows of several\n"
         "       lz  = general bytes (LZSS + entropy-coded length and distance)\n"
         "       vid = raw planar video (MED spatial, temporal or motion prediction)\n"
         "       mp3 = MP3, rebuilt bit for bit on restore (slow, like -x)\n"

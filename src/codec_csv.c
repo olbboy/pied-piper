@@ -25,6 +25,7 @@
 #define MAX_COLS 4096
 #define MAX_DEC  15
 #define VAL_MAX  1000000000000000000        /* 10^18 */
+#define SHIFT_MAX 43                        /* of col_t: 63 bits less the 20 kept */
 #define END      '\n'
 #define GUESS    64                         /* longest time or counter written out */
 
@@ -999,6 +1000,7 @@ static int code_table(model_t *m, table_t *t, col_t *cols, const uint8_t *in, co
         k->dec = (int)code_plain(m, (uint32_t)k->dec, 4);
         k->pad = (int)code_plain(m, (uint32_t)k->pad, 1);
         k->shift = (int)code_plain(m, (uint32_t)k->shift, 6);
+        if (k->shift > SHIFT_MAX) return -1;
         if (k->type >= NTYPES || (IS_TIME(k->type) && k->dec > 6)) return -1;
         for (int i = 0; i < 2; i++) {
             if (c > (uint32_t)i) k->ref[i] = code_plain(m, k->ref[i], 12);

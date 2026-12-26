@@ -1,6 +1,6 @@
 # Đề xuất: cải tiến `ts` theo ba giai đoạn
 
-Ngày: 2026-12-25. **Trạng thái: giai đoạn 1 xong ngày 26/12/2026, đạt cả các mốc ([báo cáo](reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)). Giai đoạn 2 và 3 chờ duyệt.**
+Ngày: 2026-12-25. **Trạng thái: giai đoạn 1 xong ngày 26/12/2026, đạt cả các mốc ([báo cáo](reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)). Giai đoạn 2: xong phần tách cột ([báo cáo](reports/benchmark-261226-0600-pied-piper-ts-table-report.md)), chưa làm phần đoán chéo. Giai đoạn 3 chờ duyệt.**
 
 ## Tóm tắt
 
@@ -142,9 +142,9 @@ Mỗi cột lấy tối đa 200.000 giá trị. Các cột chữ bị bỏ. Pcod
 
 ## Cần bạn quyết định
 
-Có làm giai đoạn 2 không, và nếu có thì tới đâu:
+Phần tách cột đã xong, theo lựa chọn ngày 26/12/2026. Còn hai việc chưa được duyệt:
 
-1. **Chỉ tách bảng gộp ra từng cột. Tôi đề xuất cách này.** Phần lãi đã đo được: bảng gộp hiện lớn gấp 2,6 lần nén từng cột.
-2. Tách cột rồi thử cả phần đoán chéo, dừng nếu lãi dưới 3% trên tập A.
+1. **Đoán chéo giữa các cột.** Phép thử nhanh chỉ thấy lợi rõ ở 2 trên 6 bảng. Dừng nếu lãi dưới 3% trên tập A.
+2. **Giai đoạn 3.**
 
-Tập B đã đo một lần. Vì chưa chỉnh gì theo nó nên giai đoạn 2 còn dùng lại được.
+Tập B đã đo hai lần, chưa chỉnh gì theo nó, nên còn dùng lại được.

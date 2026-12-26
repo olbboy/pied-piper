@@ -35,6 +35,10 @@ v dời đi u số double liền kề
 
 Byte đầu payload: 0 là thô, 1 là cách cũ, 2 là lưới, 3 là một giá trị duy nhất. `pp` cũ từ chối 2 và 3 bằng báo lỗi, còn `pp` mới đọc được mọi loại. `ts` mặc định tự giải lại và so sau khi nén; tắt bằng `--no-verify`.
 
+#### Bảng nhiều cột
+
+Nếu file là các hàng của một bảng, `src/ts_table.c` dò số cột (tới 1.024), lấy block theo hàng (65.536 hàng, tối đa 32 MB), rồi mã hoá riêng từng cột bằng cách trên. Payload: byte 4, số cột, cỡ từng cột, rồi các cột nối nhau. Với `-x` là phương pháp 9, mỗi cột tự chọn mô hình. Một block bảng dùng được nhiều luồng, nên `pp` giữ ít block hơn trong bộ nhớ.
+
 ## Hai điều "middle-out" mua được, và cái giá của nó
 
 Mọi block (512KB ts / 1MB lz) được nén với **zero context** từ block bên cạnh. Nén và giải nén khởi động được ở mọi ranh giới block cùng lúc. Ba hệ quả đo được:
@@ -74,6 +78,8 @@ Bảng này đo bằng `ts` đời đầu. Số hiện nay ở [báo cáo 26/12/
 Tất cả đều synthetic, có nhãn mô hình trong `MANIFEST.json`.
 
 ### Dò stride cột
+
+Mục này nói về `ts` đời đầu. Cách hiện nay ở mục [Bảng nhiều cột](#bảng-nhiều-cột).
 
 Telemetry thật hầu như luôn được xuất ra dạng nhiều cột xen kẽ theo hàng. Lấy hiệu với **mẫu ngay trước** khi đó là vô nghĩa, vì nó lấy dòng điện trừ điện áp. Encoder thử 10 stride và chọn theo bit cost đo được, rồi lấy hiệu với cùng cột ở hàng trước.
 
@@ -330,6 +336,7 @@ pied-piper/
 │   ├── y4m.h          # parse header Y4M và geometry raw
 │   ├── codec_ts.{h,c} # codec time-series: chọn giữa lưới và cách cũ (INT + XOR)
 │   ├── ts_grid.{h,c}  # tìm lưới của cột, mã hoá số đếm
+│   ├── ts_table.{h,c} # dò số cột, tách bảng ra từng cột
 │   ├── codec_lz.{h,c} # codec LZSS + length/distance entropy coding
 │   ├── codec_vid.{h,c}# codec video: MED/temporal/motion + context + range coder
 │   ├── block_max.{h,c}# chọn phương pháp cho từng block của container v3
@@ -339,7 +346,7 @@ pied-piper/
 ├── tests/
 │   ├── test-roundtrip.sh   # 27 test: edge case, mọi chroma, corruption sweep
 │   ├── test-max.sh         # 58 test cho -x, mp3, t, v, tự nhận codec
-│   ├── test-ts.sh          # 7 test cho ts: 45 cột đủ kiểu, archive đời cũ, archive bị phá
+│   ├── test-ts.sh          # 8 test cho ts: cột đủ kiểu, bảng, archive đời cũ, archive bị phá
 │   ├── test-fuzz.sh, fuzz-decode.c   # phá bộ giải dưới ASan + UBSan
 │   └── test-heavy.sh       # 4GB round-trip + trần RSS
 └── bench/
