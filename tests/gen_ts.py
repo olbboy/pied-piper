@@ -121,3 +121,15 @@ if not small:
     lead = walk(k, 40, 9000)
     table("turned", [[x / 10 for x in lead],
                      [((x if i < 65536 else 30000 - 2 * x) + r.randrange(3)) / 8000 for i, x in enumerate(lead)]], by_itself=True)
+# Steps of sixty odd sizes, and a column that takes one of its own whenever the
+# first does: no sum says so.
+sizes, own = [sorted(r.sample(range(-4000, 4000), 60)) for _ in range(2)]
+r.shuffle(own)
+a, b, echo = 0, 0, [[], []]
+for _ in range(m):
+    k = min(59, int(abs(r.gauss(0, 14))))
+    a += sizes[k]
+    b += own[k if r.random() < 0.95 else r.randrange(60)]
+    echo[0].append(a / 100)
+    echo[1].append(b / 100)
+table("echo", echo, by_itself=True)

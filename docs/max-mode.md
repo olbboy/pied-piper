@@ -9,7 +9,7 @@ Mã được viết mới hoàn toàn. dx-audio và packMP3 dùng LGPL, nên kh�
 | Lệnh | Tốc độ mỗi luồng | Dùng khi |
 |---|---|---|
 | `pp c` | như trước | dữ liệu nóng, đường truyền nhanh |
-| `pp c -x` | khoảng 0,2–0,9 MB/s (telemetry 1,6–6), **giải nén chậm gần như nén** | lưu trữ lâu dài, đọc lại hiếm |
+| `pp c -x` | khoảng 0,2–0,9 MB/s, **giải nén chậm gần như nén** | lưu trữ lâu dài, đọc lại hiếm |
 | `pp c file.mp3` | khoảng 0,14 MB/s cả hai chiều | file MP3, được nhận ra theo nội dung |
 
 Không có `-x` thì codec `ts`, `lz` và `vid` vẫn ghi container v2. Riêng `ts` đã đổi cách ghi block từ 26/12/2026: `pp` cũ báo block hỏng khi gặp archive mới, còn archive cũ vẫn đọc được.
@@ -32,12 +32,20 @@ Codec cũ xem mỗi quyết định nhị phân dưới **một** context. Chọ
 | `cm` | `codec_cm.c` | context theo 0–8 byte trước, theo từ, theo bản ghi (tự dò độ dài tới 4096), match model |
 | `csv` | `codec_csv.c` | bảng ghi bằng chữ, mã hoá theo từng cột, xem dưới |
 | `tsx` | `codec_tsx.c` | tự dò tới 64 cột; mỗi cột có bộ dự đoán bình phương tối thiểu tự cập nhật |
+| trộn trên lưới | `ts_mix.c` | cột cảm biến trên lưới của nó, xem dưới |
 | `vidx` | `codec_vidx.c` | hai khung tham chiếu, 10 bộ dự đoán trộn theo sai số lân cận |
 | `mp3` | `codec_mp3.c` | xem dưới |
 
 Với `-x`, mỗi block thử cả phương pháp nhanh lẫn chậm rồi giữ bản nhỏ nhất, kể cả "để nguyên". Một byte đầu block ghi phương pháp đã chọn, nên tệ nhất là thêm 1 byte mỗi block.
 
 Riêng `ts` có thêm một bẫy: block `-x` dài gấp tám block thường (524.288 số mỗi cột, so với 65.536). Mô hình `tsx` tự học tiếp nên hợp với block dài, còn các phương pháp nhanh dùng một bộ thông số cho cả block, nên lại kém đi. Vì vậy mỗi cột dài còn được thử thêm một cách: chia thành đoạn 65.536 số, mỗi đoạn nén đúng như chế độ thường (mã 11). Nhờ đó `-x` không còn lớn hơn chế độ thường, ngoài vài byte mỗi cột.
+
+Từ 26/12/2026 mỗi cột còn được thử bằng `ts_mix.c` (mã 12). `tsx` chỉ biết số thập phân; cách này dùng lưới mà `ts_grid.c` tìm ra và dự đoán từ cột khác của `ts_join.c`, cộng hai bộ hồi quy và 18 ngữ cảnh. Phần lệch được mã hoá theo một trong hai cách, bộ nén thử rồi chọn:
+
+- **như một con số:** các bit thấp ghi nguyên nếu chỉ là nhiễu, phần còn lại qua bộ trộn;
+- **như một mục trong danh sách:** khi cột chỉ có ít bước nhảy khác nhau. Danh sách ghi trong archive kèm tần suất, hai bên dựng cùng một cây chia đôi theo tần suất, mỗi ngã rẽ là một bit cho bộ trộn.
+
+Cách này làm bảng cảm biến nhỏ thêm 1–6%, đổi lại cột kiểu này giải chậm hơn khoảng 10 lần ([báo cáo](../plans/reports/benchmark-261226-2330-pied-piper-ts-mix-report.md)).
 
 ## Bảng CSV
 
@@ -115,9 +123,9 @@ pp c --verify in out.pp   # nén xong đọc lại từ đĩa và so với gốc
 
 Giống v2, khác ở hai điểm: số phiên bản là 3, và mỗi payload bắt đầu bằng một byte phương pháp.
 
-| Mã | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Phương pháp | để nguyên | `ts` | `cm` | `tsx` | `vid` | `vidx` | `mp3` | JPEG/zip | `csv` | bảng `ts` | cột đoán từ cột khác | cột chia đoạn |
+| Mã | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Phương pháp | để nguyên | `ts` | `cm` | `tsx` | `vid` | `vidx` | `mp3` | JPEG/zip | `csv` | bảng `ts` | cột đoán từ cột khác | cột chia đoạn | cột trộn trên lưới |
 
 Bản `pp` cũ từ chối file v3 bằng thông báo rõ ràng. Bản đã biết v3 nhưng chưa biết mã 8 trở lên thì báo block hỏng, nên archive CSV và bảng mới cần `pp` mới để giải. Block vẫn độc lập với nhau, nên song song và truy cập ngẫu nhiên vẫn còn. `-b` đổi cỡ block từ 1 tới 64 MB (mặc định 4, riêng `jpg` và `zip` là 64 để lấy trọn file): block lớn cho file nhỏ hơn, đổi lại ít việc để chia luồng và tốn RAM hơn.
 

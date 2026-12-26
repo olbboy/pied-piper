@@ -1,0 +1,16 @@
+variant,kind,set_a_bytes,giga_instructions_3_columns
+"-x hiện nay",current,2141982,
+"bộ trộn trên lưới",base,2078182,8.948
+"+ SSM 16 trạng thái",ssm,2075026,10.785
+"+ SSM 16, có cổng chọn lọc",ssm,2074125,10.771
+"+ SSM 24, có cổng chọn lọc",ssm,2074229,11.676
+"+ mạng phi tuyến 16",ssm,2074945,11.397
+"+ SSM 16 có cổng + mạng phi tuyến 8",ssm,2073004,11.897
+"+ mạng phi tuyến 32",ssm,2073415,14.592
+"+ 4 ngữ cảnh",control,2076808,10.139
+"+ 8 ngữ cảnh",control,2075615,11.265
+"+ bộ hồi quy thứ hai",control,2077141,10.224
+"+ bộ hồi quy thứ hai + 4 ngữ cảnh",control,2073571,11.410
+"+ bộ hồi quy thứ hai + 8 ngữ cảnh",control,2072118,12.529
+"+ bộ hồi quy thứ hai + 4 ngữ cảnh + SSM 8 có cổng",both,2071102,12.343
+"+ bộ hồi quy thứ hai + 8 lần trễ + 8 ngữ cảnh",control,2070739,

@@ -111,12 +111,20 @@ static size_t encode_column(const tst_coder_t *by, int careful, const double *s,
     }
     len = by->encode(s, n, c, len, out, room);
     if (use && len > 32) with = tsg_write_joined(c, from, other, room - 1, careful ? NULL : &sure);
-    tsg_drop(c);
     if (with && with + 1 < len) {
         out[0] = by->joined;
         memcpy(out + 1, other, with);
         len = with + 1;
     }
+    if (use && by->mixed && len > 32) {
+        with = tsg_write_mixed(c, from, other, room - 1);
+        if (with && with + 1 < len) {
+            out[0] = by->mixed;
+            memcpy(out + 1, other, with);
+            len = with + 1;
+        }
+    }
+    tsg_drop(c);
     if (from && by->parts && len > 32) {
         with = tst_encode_parts(s, n, from, other, room);
         if (with && with + 1 < len) {
@@ -131,6 +139,7 @@ static size_t encode_column(const tst_coder_t *by, int careful, const double *s,
 static int decode_column(const tst_coder_t *by, const uint8_t *in, size_t len, double *out, size_t n, tsj_from_t *from) {
     if (!len || in[0] == by->table) return -1;          /* no table within a table */
     if (in[0] == by->joined) return from ? tsg_decode_joined(in + 1, len - 1, out, n, from) : -1;
+    if (by->mixed && in[0] == by->mixed) return tsg_decode_mixed(in + 1, len - 1, out, n, from);
     if (by->parts && in[0] == by->parts) return tst_decode_parts(in + 1, len - 1, out, n, from);
     return by->decode(in, len, out, n);
 }

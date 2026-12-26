@@ -1,6 +1,6 @@
 # Đề xuất: cải tiến `ts` theo ba giai đoạn
 
-Ngày: 2026-12-25. **Trạng thái: giai đoạn 1 xong ngày 26/12/2026, đạt cả các mốc ([báo cáo](reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)). Giai đoạn 2: xong phần tách cột ([báo cáo](reports/benchmark-261226-0600-pied-piper-ts-table-report.md)); phần đoán chéo đã viết và đo, đạt mốc tập A nhưng trượt tập B ([báo cáo](reports/benchmark-261226-1500-pied-piper-ts-join-report.md)); **được giữ theo quyết định ngày 26/12/2026**. Giai đoạn 3 chờ duyệt.**
+Ngày: 2026-12-25. **Trạng thái: giai đoạn 1 xong ngày 26/12/2026, đạt cả các mốc ([báo cáo](reports/benchmark-261226-0400-pied-piper-ts-grid-report.md)). Giai đoạn 2: xong phần tách cột ([báo cáo](reports/benchmark-261226-0600-pied-piper-ts-table-report.md)); phần đoán chéo đã viết và đo, đạt mốc tập A nhưng trượt tập B ([báo cáo](reports/benchmark-261226-1500-pied-piper-ts-join-report.md)); **được giữ theo quyết định ngày 26/12/2026**. Giai đoạn 3: đã thử bằng bản nháp, trượt mốc, bỏ ([báo cáo](reports/research-261226-2200-pied-piper-ts-ssm-report.md)).**
 
 ## Tóm tắt
 
@@ -145,6 +145,7 @@ Mỗi cột lấy tối đa 200.000 giá trị. Các cột chữ bị bỏ. Pcod
 Phần tách cột đã xong, theo lựa chọn ngày 26/12/2026.
 
 1. **Đoán chéo giữa các cột: đã quyết định giữ**, dù một mốc trượt. Tập A giảm 6,57% (mốc 3%), tập B chỉ 0,97% (mốc 2%), 12 bảng gốc giảm 14,83%.
-2. **Giai đoạn 3** chưa được duyệt.
+2. **Giai đoạn 3: đã duyệt và thử ngày 26/12/2026, dừng ở điểm dừng.** SSM chỉ thêm khoảng 0,2% trên tập A (mốc 2%) và không thắng đối chứng.
+3. **Bộ trộn của `-x` chạy trên lưới: đã duyệt và làm ngày 26/12/2026, đạt mốc** ([báo cáo](reports/benchmark-261226-2330-pied-piper-ts-mix-report.md)). Không phải SSM. Nhỏ thêm 6,2% trên tập A (mốc 2%) và 1,24% trên tập B (mốc 1%).
 
 Tập B đã đo ba lần, chưa chỉnh gì theo nó, nên còn dùng lại được. 12 bảng gốc cũng đã đo thêm một lần, sau khi chốt mã.

@@ -65,6 +65,18 @@ sum=0; for i in 0 1 2 3 4 5 6 7 8 9 10; do sum=$((sum + $(size "$TD/rt-related.$
 [ $(($(size "$TD/rt-related.pp") * 100)) -le $((sum * 45)) ] || fail "related: $(size "$TD/rt-related.pp") bytes, columns $sum"
 ok "a product, a ratio, a length and a sum of other columns are seen for what they are"
 
+# ts_mix.c, on columns -x would keep so and on others
+${CC:-cc} -O2 -std=c99 -Wall -Wextra -pthread ${MIX_FLAGS} -o "$TD/mix" tests/mix.c $(ls src/*.c | grep -v pp_main) -lm
+for f in $(ls "$TD/in" | grep '\.f64$' | grep -v '\.[0-9]*\.f64$\|^one-\|^short\|-cut\|^noise'); do
+    case $f in table-7.*) c=7 ;; table-300.*) c=300 ;; rows-*) c=3 ;; related-*) c=4 ;; related.*) c=11 ;; turned.*|echo.*) c=2 ;; *) c=1 ;; esac
+    echo "$TD/in/$f:$c"
+done | xargs -P "$JOBS" -n 5 "$TD/mix" > "$TD/mixed" || fail "columns coded under many contexts"
+ok "$(awk '{n += $1} END {print n}' "$TD/mixed") columns coded under many contexts come back, and damage stays within bounds"
+
+$PP c -q -t 1 -x -k ts "$TD/in/echo.f64" "$TD/echo.x" && $PP d -q "$TD/echo.x" "$TD/o" && cmp -s "$TD/in/echo.f64" "$TD/o" || fail "echo with -x"
+[ $(($(size "$TD/echo.x") * 100)) -le $(($(size "$TD/rt-echo.pp") * 65)) ] || fail "echo: $(size "$TD/echo.x") bytes with -x, $(size "$TD/rt-echo.pp") without"
+ok "-x sees a column take a step of its own whenever another does"
+
 # -x has longer blocks, and is no larger for it: a table and a single column
 for f in turned turned.1; do
     $PP c -q -t 1 -x -k ts "$TD/in/$f.f64" "$TD/$f.x" && $PP d -q -t 3 "$TD/$f.x" "$TD/o" && cmp -s "$TD/in/$f.f64" "$TD/o" || fail "$f with -x"
@@ -103,11 +115,11 @@ from concurrent.futures import ThreadPoolExecutor
 pp, td = sys.argv[1:]
 r = random.Random(3)
 jobs = []
-for name in ("step-600", "step-rounded", "few-levels", "float32", "bad-values", "rows-with-holes", "one-same", "table-7", "table-300", "related", "turned"):
-    arc, src = td + "/x.pp", td + ("/in/" if name == "turned" else "/small/") + name + ".f64"
+for name in ("echo", "step-600", "step-rounded", "few-levels", "float32", "bad-values", "rows-with-holes", "one-same", "table-7", "table-300", "related", "turned"):
+    arc, src = td + "/x.pp", td + ("/in/" if name in ("turned", "echo") else "/small/") + name + ".f64"
     orig = open(src, "rb").read()
-    if name == "turned":
-        arc = td + "/turned.x"                  # columns in parts
+    if name in ("turned", "echo"):
+        arc = td + "/" + name + ".x"            # columns in parts, or under many contexts
     else:
         subprocess.run([pp, "c", "-q", "-k", "ts", src, arc], check=True)
     good = open(arc, "rb").read()

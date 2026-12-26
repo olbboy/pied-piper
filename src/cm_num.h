@@ -13,7 +13,9 @@
 #include "cm.h"
 #include <stdlib.h>
 
-#define NUM_MAXC  24           /* contexts, at most */
+#ifndef NUM_MAXC               /* contexts, at most; the archives of codec_vidx depend on it */
+#define NUM_MAXC  24
+#endif
 #define NUM_SETS  4            /* weight sets, chosen by sel[0..3] < NUM_SEL */
 #define NUM_SEL   256
 #define NUM_NODES 48           /* questions with weights of their own */
@@ -81,11 +83,11 @@ CM_INLINE void num_line(num_ctx_t *c, int nc, int which) {
     c->cur = which;
 }
 
-/* One question. `node` names it; sixteen of them share a cache line. */
-CM_INLINE int num_bit(num_ctx_t *c, int nc, int bit, int node, int limit) {
+/* One question: number `in` of the sixteen that share a cache line, with weights
+ * number wn. */
+CM_INLINE int num_bit_at(num_ctx_t *c, int nc, int bit, int line, int in, int wn, int limit) {
     cm_num_t *m = c->m;
-    if (node >> 4 != c->cur) num_line(c, nc, node >> 4);
-    int wn = node < NUM_NODES ? node : NUM_NODES - 1, in = node & 15;
+    if (line != c->cur) num_line(c, nc, line);
     int32_t x[NUM_NIN];
     const int nin = 2 * nc + 1;
     for (int k = 0; k < nc; k++) {
@@ -116,6 +118,11 @@ CM_INLINE int num_bit(num_ctx_t *c, int nc, int bit, int node, int limit) {
     cm_apm_update(&a1, bit, 6);
     for (int k = 0; k < nc; k++) cm_slot_update(&c->line[k][in], bit, limit);
     return bit;
+}
+
+/* The same where it has one name for all of this. */
+CM_INLINE int num_bit(num_ctx_t *c, int nc, int bit, int node, int limit) {
+    return num_bit_at(c, nc, bit, node >> 4, node & 15, node < NUM_NODES ? node : NUM_NODES - 1, limit);
 }
 
 /* Codes v, or decodes and returns it. Any int64 except INT64_MIN. */

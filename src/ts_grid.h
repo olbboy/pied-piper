@@ -38,4 +38,9 @@ int tsg_decode(const uint8_t *in, size_t inlen, double *out, size_t n);
 size_t tsg_write_joined(tsg_column_t *c, tsj_from_t *from, uint8_t *out, size_t cap, int *sure);
 int tsg_decode_joined(const uint8_t *in, size_t inlen, double *out, size_t n, tsj_from_t *from);
 
+/* The same by ts_mix.c, slowly. It goes by what tsg_write_joined() found, if that
+ * was called; from may be NULL. */
+size_t tsg_write_mixed(tsg_column_t *c, tsj_from_t *from, uint8_t *out, size_t cap);
+int tsg_decode_mixed(const uint8_t *in, size_t inlen, double *out, size_t n, tsj_from_t *from);
+
 #endif /* PP_TS_GRID_H */
