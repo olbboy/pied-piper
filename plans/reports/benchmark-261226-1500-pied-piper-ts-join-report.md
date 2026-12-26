@@ -4,7 +4,7 @@ Ngày: 2026-12-26. Kế hoạch: [ba giai đoạn](../plan-261225-ts-three-stage
 
 ## Kết luận
 
-**Chưa đạt mốc: tập A đạt, tập B trượt.** Kế hoạch đòi cả hai, nên phần này dừng ở nhánh làm việc, chờ quyết định giữ hay bỏ.
+**Trượt một mốc: tập A đạt, tập B không.** Kế hoạch đòi cả hai. Chủ dự án đã xem số đo và quyết định giữ, ngày 26/12/2026.
 
 | Tập | Bảng | Trước | Nay | Thay đổi | Mốc | |
 |---|---:|---:|---:|---:|---:|---|
@@ -55,7 +55,8 @@ nso-mast-20hz từng thua Pcodec 20%, nay thua 0,6%. Phần lớn mức giảm �
 
 - **Riêng san-luc chiếm nửa phần lãi của tập A.** Bỏ bảng này thì tập A còn giảm 3,5%.
 - **Phần của cột khác:** nếu không cho dùng cột khác, cùng mã này chỉ giảm 1,23% trên tập A. Còn lại 5,3 điểm là nhờ đoán chéo.
-- **`-x`:** tập A 2.292.853 → 2.153.448 (−6,1%). Chưa đo `-x` trên 12 bảng.
+- **`-x`:** tập A 2.292.853 → 2.153.448 (−6,1%). 12 bảng gốc 28.213.208 → 24.930.014 (−11,6%), đo sau khi đã quyết định giữ. Không bảng nào lớn lên so với `-x` trước đây.
+- **`-x` không luôn nhỏ hơn chế độ thường:** ở pv2107-electrical nó ra 7.619.237 byte, lớn hơn 0,4%. Chưa tìm nguyên nhân. Mười một bảng kia nhỏ hơn chế độ thường 0,3–15%.
 
 ## Đã làm gì
 
@@ -79,7 +80,7 @@ Bộ nén và bộ giải dựng dự đoán bằng cùng một hàm, từ cùng
 | **Cả tập A** | 47 | **22** | 135 | **119** |
 
 - **Giải nhiều luồng:** cột sau phải chờ cột trước, nên lợi ít hơn khi có nhiều quan hệ. san-luc với bốn luồng: 205 MB/s trước, nay 101.
-- **RAM:** bảng 39 cột, 257 MB: giải 28 MB với một luồng (trước 27), 96 MB với bốn (trước 90). Nén 38 MB và 131 MB (trước 32 và 110).
+- **RAM:** bảng 39 cột, 257 MB: giải 28 MB với một luồng (trước 27), 96 MB với bốn (trước 90). Nén 38 MB và 131 MB (trước 32 và 110). Bảng 1 GB cũng vậy: 37 và 130 MB.
 - **Khoảng 1.000 dòng mã C mới.**
 - **`pp` cũ không giải được archive bảng mới**, và báo lỗi. Archive cũ vẫn giải được, có mẫu trong bộ test.
 
@@ -89,7 +90,7 @@ File một cột không đổi.
 
 | Việc | Kết quả |
 |---|---|
-| Khôi phục | cả 30 bảng đúng từng bit; tập A đúng cả với `-x` |
+| Khôi phục | cả 30 bảng đúng từng bit; tập A và 12 bảng gốc đúng cả với `-x` |
 | Bộ test | đủ 5 bộ đều đạt; bộ `ts` đạt cả dưới ASan và UBSan |
 | Archive bị phá | 480 archive `ts`, không cái nào cho output sai |
 | Fuzz theo độ phủ | 7 phút × 3 bộ: không lỗi, sau khi thêm mẫu đi vào đúng phần mã mới |
@@ -101,9 +102,11 @@ Sau khi đo có một thay đổi nhỏ để fuzz chạm tới mã mới: cách
 
 Lượt fuzz đầu tiên cũng sạch nhưng không có giá trị cho phần này: mẫu khởi đầu ngắn hơn 128 hàng nên hầu như không chạm tới mã mới.
 
-## Lựa chọn
+## Quyết định: giữ
+
+Hai lựa chọn khi đó:
 
 1. **Giữ.** Lãi 14,8% trên 12 bảng nhà máy, là loại dữ liệu codec này nhắm tới. Đổi lại nén chậm hơn, và mốc B thừa nhận là trượt.
 2. **Bỏ**, đúng theo quy tắc của kế hoạch.
 
-Tôi nghiêng về giữ: tập B nhỏ, ba bảng không có gì để đoán chéo, và 12 bảng kia cũng chưa từng dùng để chỉnh. Nhưng mốc được đặt trước khi biết kết quả, nên việc nới nó không phải để tôi tự quyết.
+Lý do giữ: tập B nhỏ, ba bảng trong đó không có gì để đoán chéo, và 12 bảng kia cũng chưa từng dùng để chỉnh. Mốc 2% trên tập B vẫn ghi là trượt; đừng trích con số 14,8% mà bỏ qua 1,0%.
