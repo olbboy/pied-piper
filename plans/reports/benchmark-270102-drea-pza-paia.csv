@@ -1,0 +1,415 @@
+set,name,bytes,tool,out_bytes,comp_cpu_s,decomp_cpu_s,restored,drea_bytes
+napier,0001-docx.docx,96846,pza 0.4.0 --best,33398,5.5,2.84,1,25009
+napier,0001-gif.gif,585978,paia 0.2.0,308711,0.54,0.57,1,275789
+napier,0001-pptx.pptx,362097,pza 0.4.0 --best,150109,5.03,2.98,1,127559
+napier,0001-xlsx.xlsx,20801,pza 0.4.0 --best,9987,0.24,0.21,1,5589
+napier,0002-docx.docx,1799813,pza 0.4.0 --best,1074735,20.93,6.23,1,759384
+napier,0002-gif.gif,629735,paia 0.2.0,374406,0.61,0.62,1,347667
+napier,0002-pptx.pptx,790661,pza 0.4.0 --best,432601,8.59,4.09,1,377970
+napier,0002-xlsx.xlsx,1188316,pza 0.4.0 --best,395018,19.24,18.32,1,157307
+napier,0003-docx.docx,50598,pza 0.4.0 --best,27059,0.55,0.4,1,20345
+napier,0003-gif.gif,827896,paia 0.2.0,514256,0.81,0.84,1,500285
+napier,0003-xlsx.xlsx,1139953,pza 0.4.0 --best,396425,20.29,18.29,1,164761
+napier,0004-docx.docx,143416,pza 0.4.0 --best,79701,1.67,1.19,1,54543
+napier,0004-gif.gif,781747,paia 0.2.0,410268,0.71,0.74,1,386894
+napier,0004-xlsx.xlsx,1164480,pza 0.4.0 --best,399827,18.99,18.96,1,159178
+napier,0005-docx.docx,135284,pza 0.4.0 --best,82122,1.97,0.9,1,62126
+napier,0005-gif.gif,560537,paia 0.2.0,329176,0.55,0.56,1,313923
+napier,0005-pptx.pptx,327073,pza 0.4.0 --best,107657,4.07,2.9,1,87022
+napier,0005-xlsx.xlsx,1263906,pza 0.4.0 --best,426667,20.52,19.47,1,165711
+napier,0006-docx.docx,89125,pza 0.4.0 --best,45700,3.69,1.85,1,38432
+napier,0006-gif.gif,583131,paia 0.2.0,311942,0.54,0.55,1,288672
+napier,0006-xlsx.xlsx,1186184,pza 0.4.0 --best,394624,19.23,18.95,1,157280
+napier,0007-docx.docx,247740,pza 0.4.0 --best,193371,2.08,1.62,1,39522
+napier,0007-gif.gif,567881,paia 0.2.0,316038,0.57,0.56,1,294813
+napier,0007-pptx.pptx,244671,pza 0.4.0 --best,81945,0.8,0.75,1,62295
+napier,0007-xlsx.xlsx,1281069,pza 0.4.0 --best,426567,19.74,18.39,1,168193
+napier,0008-docx.docx,255522,pza 0.4.0 --best,197377,2.29,1.76,1,41736
+napier,0008-gif.gif,875911,paia 0.2.0,532037,0.88,0.83,1,522960
+napier,0008-xlsx.xlsx,1163183,pza 0.4.0 --best,384120,20.57,20.04,1,146918
+napier,0009-docx.docx,75138,pza 0.4.0 --best,34917,2.38,0.99,1,26827
+napier,0009-gif.gif,717146,paia 0.2.0,371058,0.72,0.71,1,347188
+napier,0009-xlsx.xlsx,1276167,pza 0.4.0 --best,442232,19.79,19.09,1,181252
+napier,0010-docx.docx,37190,pza 0.4.0 --best,18223,0.88,0.67,1,10283
+napier,0010-gif.gif,882298,paia 0.2.0,499920,0.87,0.83,1,476279
+napier,0010-pptx.pptx,212801,pza 0.4.0 --best,123329,1.05,0.59,1,96660
+napier,0010-xlsx.xlsx,27065,pza 0.4.0 --best,15421,0.34,0.25,1,11741
+napier,0011-docx.docx,183272,pza 0.4.0 --best,73351,21.5,4.24,1,68060
+napier,0011-gif.gif,636967,paia 0.2.0,374690,0.65,0.61,1,360935
+napier,0011-xlsx.xlsx,89105,pza 0.4.0 --best,35308,1.55,1.31,1,26722
+napier,0012-docx.docx,629049,pza 0.4.0 --best,159430,21.63,11.75,1,104786
+napier,0012-gif.gif,765817,paia 0.2.0,504277,0.77,0.73,1,495822
+napier,0012-xlsx.xlsx,51938,pza 0.4.0 --best,23847,1.5,1.06,1,8641
+napier,0013-docx.docx,32873,pza 0.4.0 --best,11762,1.64,0.61,1,6405
+napier,0013-gif.gif,772296,paia 0.2.0,457024,0.71,0.68,1,442559
+napier,0013-xlsx.xlsx,1183216,pza 0.4.0 --best,399067,19.68,18.26,1,160897
+napier,0014-docx.docx,15651,pza 0.4.0 --best,7200,0.74,0.35,1,3093
+napier,0014-gif.gif,445578,paia 0.2.0,253459,0.43,0.4,1,236108
+napier,0014-xlsx.xlsx,1274344,pza 0.4.0 --best,423799,19.65,18.81,1,169830
+napier,0015-docx.docx,18772,pza 0.4.0 --best,6851,0.23,0.22,1,2673
+napier,0015-gif.gif,586621,paia 0.2.0,374593,0.56,0.53,1,362473
+napier,0015-pptx.pptx,57784,pza 0.4.0 --best,23350,2.56,0.83,1,14386
+napier,0015-xlsx.xlsx,1109164,pza 0.4.0 --best,385828,18.37,16.55,1,166810
+napier,0016-docx.docx,15240,pza 0.4.0 --best,7430,0.61,0.25,1,3556
+napier,0016-gif.gif,665277,paia 0.2.0,397932,0.6,0.59,1,374913
+napier,0016-pptx.pptx,57803,pza 0.4.0 --best,23348,2.47,0.81,1,14420
+napier,0016-xlsx.xlsx,1170927,pza 0.4.0 --best,389364,20.46,19.51,1,148219
+napier,0017-docx.docx,22483,pza 0.4.0 --best,10563,1.14,0.52,1,5726
+napier,0017-gif.gif,778616,paia 0.2.0,436957,0.67,0.65,1,394026
+napier,0017-pptx.pptx,472585,pza 0.4.0 --best,313469,2.43,0.92,1,283373
+napier,0017-xlsx.xlsx,9246,pza 0.4.0 --best,4968,0.2,0.1,1,2109
+napier,0018-docx.docx,42981,pza 0.4.0 --best,16061,1.01,0.76,1,9983
+napier,0018-gif.gif,676684,paia 0.2.0,359691,0.59,0.58,1,331092
+napier,0018-xlsx.xlsx,59599,pza 0.4.0 --best,29776,1.78,1.23,1,13882
+napier,0019-docx.docx,22797,pza 0.4.0 --best,10146,1.08,0.3,1,5281
+napier,0019-gif.gif,867250,paia 0.2.0,522227,0.74,0.73,1,494199
+napier,0019-xlsx.xlsx,1267147,pza 0.4.0 --best,438275,19.67,19.94,1,179035
+napier,0020-docx.docx,42946,pza 0.4.0 --best,30809,1.32,0.69,1,25625
+napier,0020-gif.gif,594253,paia 0.2.0,367738,0.53,0.49,1,351137
+napier,0020-xlsx.xlsx,1153561,pza 0.4.0 --best,382599,19.79,18.38,1,157732
+napier,0021-docx.docx,24295,pza 0.4.0 --best,9323,0.42,0.35,1,4801
+napier,0021-gif.gif,510783,paia 0.2.0,250693,0.42,0.41,1,229516
+napier,0021-xlsx.xlsx,1190867,pza 0.4.0 --best,394740,19.92,18.5,1,157859
+napier,0022-docx.docx,22592,pza 0.4.0 --best,10733,1.17,0.39,1,5927
+napier,0022-gif.gif,529485,paia 0.2.0,349097,0.45,0.45,1,338025
+napier,0022-xlsx.xlsx,129709,pza 0.4.0 --best,76462,1.03,0.66,1,53753
+napier,0023-docx.docx,23880,pza 0.4.0 --best,8857,0.61,0.35,1,4113
+napier,0023-gif.gif,572389,paia 0.2.0,357789,0.51,0.51,1,343077
+napier,0023-pptx.pptx,587473,pza 0.4.0 --best,236231,5.72,1.27,1,207289
+napier,0023-xlsx.xlsx,13273,pza 0.4.0 --best,6310,0.19,0.19,1,2707
+napier,0024-docx.docx,28427,pza 0.4.0 --best,11220,1.13,0.99,1,4460
+napier,0024-gif.gif,645274,paia 0.2.0,413464,0.57,0.59,1,397741
+napier,0024-xlsx.xlsx,14962,pza 0.4.0 --best,7012,0.21,0.19,1,3198
+napier,0025-docx.docx,23221,pza 0.4.0 --best,8948,0.52,0.3,1,4496
+napier,0025-gif.gif,611309,paia 0.2.0,339445,0.52,0.58,1,310205
+napier,0025-xlsx.xlsx,12786,pza 0.4.0 --best,6250,0.18,0.16,1,2782
+napier,0026-docx.docx,23852,pza 0.4.0 --best,10046,1.16,0.34,1,5148
+napier,0026-gif.gif,964905,paia 0.2.0,581524,0.83,0.86,1,569652
+napier,0026-pptx.pptx,86879,pza 0.4.0 --best,34398,4.57,0.88,1,29992
+napier,0026-xlsx.xlsx,15243,pza 0.4.0 --best,7247,0.27,0.21,1,3395
+napier,0027-docx.docx,104935,pza 0.4.0 --best,36752,4.84,2.44,1,27169
+napier,0027-gif.gif,1009893,paia 0.2.0,579862,0.86,0.88,1,569206
+napier,0027-xlsx.xlsx,13196,pza 0.4.0 --best,6201,0.17,0.19,1,2643
+napier,0028-docx.docx,109385,pza 0.4.0 --best,42061,2.35,1.55,1,26295
+napier,0028-gif.gif,512265,paia 0.2.0,330190,0.48,0.49,1,322303
+napier,0028-xlsx.xlsx,15899,pza 0.4.0 --best,7481,0.26,0.21,1,3539
+napier,0029-docx.docx,85109,pza 0.4.0 --best,35317,2.1,1.26,1,23016
+napier,0029-gif.gif,802205,paia 0.2.0,437558,0.71,0.69,1,409247
+napier,0029-xlsx.xlsx,13653,pza 0.4.0 --best,6422,0.19,0.18,1,2809
+napier,0030-docx.docx,83826,pza 0.4.0 --best,31736,1.88,1.3,1,22328
+napier,0030-gif.gif,582745,paia 0.2.0,375845,0.53,0.52,1,365883
+napier,0030-xlsx.xlsx,14793,pza 0.4.0 --best,6963,0.21,0.19,1,3168
+napier,0031-docx.docx,825136,pza 0.4.0 --best,399106,6.03,4.92,1,203666
+napier,0031-gif.gif,499938,paia 0.2.0,316298,0.44,0.42,1,301891
+napier,0031-xlsx.xlsx,13072,pza 0.4.0 --best,6263,0.16,0.16,1,2770
+napier,0032-docx.docx,40769,pza 0.4.0 --best,21407,1.27,0.55,1,15246
+napier,0032-gif.gif,827469,paia 0.2.0,447594,0.69,0.69,1,419716
+napier,0032-xlsx.xlsx,15233,pza 0.4.0 --best,7176,0.22,0.21,1,3352
+napier,0033-docx.docx,234821,pza 0.4.0 --best,141686,6.58,3.11,1,60366
+napier,0033-gif.gif,591408,paia 0.2.0,350332,0.53,0.51,1,332429
+napier,0033-xlsx.xlsx,15808,pza 0.4.0 --best,7428,0.27,0.21,1,3437
+napier,0034-docx.docx,35776,pza 0.4.0 --best,15375,1.55,1.07,1,7392
+napier,0034-gif.gif,393273,paia 0.2.0,254523,0.33,0.32,1,241194
+napier,0034-xlsx.xlsx,15294,pza 0.4.0 --best,7266,0.28,0.21,1,3375
+napier,0035-docx.docx,612991,pza 0.4.0 --best,438186,7.19,2.08,1,363014
+napier,0035-gif.gif,859254,paia 0.2.0,509972,0.72,0.72,1,484287
+napier,0035-pptx.pptx,545016,pza 0.4.0 --best,305374,26.3,2.36,1,262519
+napier,0035-xlsx.xlsx,15250,pza 0.4.0 --best,7168,0.25,0.2,1,3243
+napier,0036-docx.docx,17721,pza 0.4.0 --best,9153,0.88,0.4,1,4804
+napier,0036-gif.gif,467117,paia 0.2.0,290888,0.43,0.42,1,283160
+napier,0036-xlsx.xlsx,13445,pza 0.4.0 --best,6369,0.2,0.18,1,2765
+napier,0037-docx.docx,4069978,pza 0.4.0 --best,2086173,19.26,9.59,1,1872114
+napier,0037-gif.gif,456402,paia 0.2.0,272888,0.42,0.4,1,258685
+napier,0037-xlsx.xlsx,16439,pza 0.4.0 --best,7782,0.3,0.22,1,3772
+napier,0038-docx.docx,6100975,pza 0.4.0 --best,3821281,11.68,9.17,1,4713537
+napier,0038-gif.gif,867564,paia 0.2.0,475525,0.7,0.71,1,457840
+napier,0038-xlsx.xlsx,14965,pza 0.4.0 --best,7063,0.21,0.2,1,3215
+napier,0039-docx.docx,120480,pza 0.4.0 --best,24900,1.25,1.03,1,15010
+napier,0039-gif.gif,601782,paia 0.2.0,369581,0.54,0.54,1,348334
+napier,0039-xlsx.xlsx,16367,pza 0.4.0 --best,7709,0.29,0.22,1,3603
+napier,0040-docx.docx,290784,pza 0.4.0 --best,79773,7.51,2.01,1,90371
+napier,0040-gif.gif,591782,paia 0.2.0,363225,0.52,0.5,1,347375
+napier,0040-pptx.pptx,164338,pza 0.4.0 --best,52792,1.91,1.11,1,38150
+napier,0040-xlsx.xlsx,15463,pza 0.4.0 --best,7358,0.25,0.22,1,3604
+napier,0041-docx.docx,19440,pza 0.4.0 --best,7634,0.34,0.28,1,3366
+napier,0041-gif.gif,571655,paia 0.2.0,303536,0.49,0.5,1,288304
+napier,0041-pptx.pptx,559142,pza 0.4.0 --best,90988,5.67,2.44,1,63553
+napier,0041-xlsx.xlsx,15728,pza 0.4.0 --best,7457,0.26,0.22,1,3553
+napier,0042-docx.docx,19255,pza 0.4.0 --best,9054,0.92,0.33,1,4408
+napier,0042-gif.gif,552231,paia 0.2.0,351252,0.49,0.48,1,343453
+napier,0042-xlsx.xlsx,15307,pza 0.4.0 --best,7227,0.26,0.19,1,3356
+napier,0043-docx.docx,19664,pza 0.4.0 --best,9383,1.06,0.42,1,4587
+napier,0043-gif.gif,667119,paia 0.2.0,321497,0.55,0.56,1,296230
+napier,0043-pptx.pptx,488296,pza 0.4.0 --best,236312,36.68,3.09,1,211722
+napier,0043-xlsx.xlsx,15323,pza 0.4.0 --best,7257,0.23,0.21,1,3411
+napier,0044-docx.docx,16171,pza 0.4.0 --best,8384,0.74,0.27,1,4259
+napier,0044-gif.gif,545599,paia 0.2.0,314162,0.47,0.48,1,295320
+napier,0044-xlsx.xlsx,15020,pza 0.4.0 --best,7167,0.21,0.21,1,3356
+napier,0045-docx.docx,17699,pza 0.4.0 --best,8477,0.85,0.34,1,4091
+napier,0045-gif.gif,700952,paia 0.2.0,411283,0.58,0.61,1,389751
+napier,0045-xlsx.xlsx,15797,pza 0.4.0 --best,7492,0.24,0.22,1,3670
+napier,0046-docx.docx,203806,pza 0.4.0 --best,91128,7.69,1.44,1,80193
+napier,0046-gif.gif,569685,paia 0.2.0,315573,0.48,0.48,1,292333
+napier,0046-xlsx.xlsx,13674,pza 0.4.0 --best,6584,0.19,0.19,1,2981
+napier,0047-docx.docx,28937,pza 0.4.0 --best,12847,1.04,0.37,1,7811
+napier,0047-gif.gif,696410,paia 0.2.0,422320,0.61,0.6,1,405376
+napier,0047-xlsx.xlsx,12777,pza 0.4.0 --best,6198,0.19,0.16,1,2732
+napier,0048-docx.docx,33132,pza 0.4.0 --best,16682,1.01,0.64,1,9142
+napier,0048-gif.gif,737113,paia 0.2.0,474760,0.62,0.64,1,468677
+napier,0048-xlsx.xlsx,16678,pza 0.4.0 --best,9196,0.47,0.29,1,4390
+napier,0049-docx.docx,2004932,pza 0.4.0 --best,576760,145.85,66.12,1,435017
+napier,0049-gif.gif,551408,paia 0.2.0,267413,0.47,0.47,1,247090
+napier,0049-pptx.pptx,176833,pza 0.4.0 --best,55629,7.65,2.45,1,40257
+napier,0049-xlsx.xlsx,214441,pza 0.4.0 --best,111763,4.67,2.45,1,79319
+napier,0050-docx.docx,77208,pza 0.4.0 --best,40837,3.31,1.57,1,31914
+napier,0050-gif.gif,535241,paia 0.2.0,301944,0.46,0.46,1,284526
+napier,0050-xlsx.xlsx,1142527,pza 0.4.0 --best,377793,19.81,17.73,1,154678
+napier,0051-docx.docx,55368,pza 0.4.0 --best,28546,2.44,0.92,1,19352
+napier,0051-gif.gif,592794,paia 0.2.0,351453,0.5,0.46,1,338150
+napier,0051-pptx.pptx,956682,pza 0.4.0 --best,559151,11.06,5.57,1,526099
+napier,0051-xlsx.xlsx,1231691,pza 0.4.0 --best,408055,20.51,18.65,1,164708
+napier,0052-docx.docx,47237,pza 0.4.0 --best,21673,2.33,0.8,1,13327
+napier,0052-gif.gif,715682,paia 0.2.0,425126,0.6,0.61,1,408718
+napier,0052-xlsx.xlsx,20009,pza 0.4.0 --best,8358,0.33,0.26,1,4151
+napier,0053-docx.docx,23046,pza 0.4.0 --best,11164,1.17,0.38,1,6076
+napier,0053-gif.gif,392221,paia 0.2.0,250145,0.36,0.32,1,235702
+napier,0053-xlsx.xlsx,36005,pza 0.4.0 --best,16710,0.72,0.49,1,11010
+napier,0054-docx.docx,52160,pza 0.4.0 --best,20848,1.22,0.96,1,14253
+napier,0054-gif.gif,527680,paia 0.2.0,287006,0.45,0.47,1,267023
+napier,0054-xlsx.xlsx,27518,pza 0.4.0 --best,14715,0.81,0.47,1,6779
+napier,0055-docx.docx,691343,pza 0.4.0 --best,224928,15.77,9.13,1,157569
+napier,0055-gif.gif,448760,paia 0.2.0,266832,0.38,0.43,1,257359
+napier,0055-xlsx.xlsx,1004926,pza 0.4.0 --best,364576,16.2,14.01,1,166362
+napier,0056-docx.docx,55393,pza 0.4.0 --best,25933,1.41,0.99,1,14987
+napier,0056-gif.gif,662264,paia 0.2.0,406701,0.6,0.56,1,394638
+napier,0056-xlsx.xlsx,1156118,pza 0.4.0 --best,383438,19.14,19.0,1,154864
+napier,0057-docx.docx,30575,pza 0.4.0 --best,14128,1.3,0.72,1,6130
+napier,0057-gif.gif,553558,paia 0.2.0,354697,0.51,0.48,1,334732
+napier,0057-xlsx.xlsx,57457,pza 0.4.0 --best,28413,1.74,1.19,1,12955
+napier,0058-docx.docx,36587,pza 0.4.0 --best,15808,1.38,0.71,1,7770
+napier,0058-gif.gif,818499,paia 0.2.0,473410,0.72,0.71,1,458623
+napier,0058-pptx.pptx,305786,pza 0.4.0 --best,99267,4.67,1.32,1,84208
+napier,0058-xlsx.xlsx,1205443,pza 0.4.0 --best,401831,19.58,18.53,1,161277
+napier,0059-docx.docx,26520,pza 0.4.0 --best,10945,0.84,0.49,1,4331
+napier,0059-gif.gif,614696,paia 0.2.0,341051,0.54,0.55,1,319029
+napier,0059-xlsx.xlsx,1308033,pza 0.4.0 --best,470867,19.47,18.51,1,200972
+napier,0060-docx.docx,48889,pza 0.4.0 --best,26943,1.26,0.52,1,21275
+napier,0060-gif.gif,971772,paia 0.2.0,562583,0.78,0.85,1,553896
+napier,0060-pptx.pptx,161027,pza 0.4.0 --best,44309,3.34,0.94,1,31541
+napier,0060-xlsx.xlsx,21927,pza 0.4.0 --best,11675,0.63,0.32,1,5240
+napier,0061-docx.docx,467381,pza 0.4.0 --best,216678,3.93,2.45,1,205576
+napier,0061-gif.gif,572383,paia 0.2.0,350679,0.49,0.49,1,335628
+napier,0061-pptx.pptx,128292,pza 0.4.0 --best,60116,0.72,0.64,1,51441
+napier,0061-xlsx.xlsx,50055,pza 0.4.0 --best,23275,1.55,1.1,1,9602
+napier,0062-docx.docx,39244,pza 0.4.0 --best,16329,1.0,0.69,1,8703
+napier,0062-gif.gif,733366,paia 0.2.0,423317,0.62,0.65,1,404113
+napier,0062-pptx.pptx,512480,pza 0.4.0 --best,204380,17.22,4.6,1,201692
+napier,0062-xlsx.xlsx,223800,pza 0.4.0 --best,93687,4.85,4.63,1,38587
+napier,0063-docx.docx,5157377,pza 0.4.0 --best,3709797,98.33,4.18,1,3601652
+napier,0063-gif.gif,1060004,paia 0.2.0,640225,0.89,0.92,1,628190
+napier,0063-xlsx.xlsx,1016690,pza 0.4.0 --best,361892,17.65,13.96,1,151324
+napier,0064-docx.docx,1075261,pza 0.4.0 --best,731690,6.4,1.56,1,705271
+napier,0064-gif.gif,618190,paia 0.2.0,395045,0.54,0.53,1,386167
+napier,0064-pptx.pptx,445540,pza 0.4.0 --best,293605,1.26,1.02,1,270424
+napier,0064-xlsx.xlsx,39283,pza 0.4.0 --best,23975,1.69,0.99,1,12871
+napier,0065-docx.docx,26515,pza 0.4.0 --best,11343,0.45,0.43,1,7006
+napier,0065-gif.gif,349007,paia 0.2.0,207228,0.32,0.31,1,197976
+napier,0065-xlsx.xlsx,114512,pza 0.4.0 --best,56545,2.62,1.29,1,34038
+napier,0066-docx.docx,54821,pza 0.4.0 --best,21262,1.33,1.06,1,15197
+napier,0066-gif.gif,720678,paia 0.2.0,416483,0.61,0.64,1,391113
+napier,0066-pptx.pptx,944208,pza 0.4.0 --best,486736,10.5,2.21,1,358684
+napier,0066-xlsx.xlsx,19325,pza 0.4.0 --best,8568,0.27,0.25,1,4280
+napier,0067-docx.docx,33464,pza 0.4.0 --best,15810,0.92,0.63,1,8344
+napier,0067-gif.gif,771212,paia 0.2.0,428822,0.65,0.66,1,399179
+napier,0067-xlsx.xlsx,19587,pza 0.4.0 --best,8641,0.28,0.26,1,4333
+napier,0068-docx.docx,38302,pza 0.4.0 --best,15531,0.88,0.62,1,8058
+napier,0068-gif.gif,653912,paia 0.2.0,348289,0.56,0.56,1,326236
+napier,0068-xlsx.xlsx,32160,pza 0.4.0 --best,16854,0.84,0.41,1,8889
+napier,0069-docx.docx,38256,pza 0.4.0 --best,13684,0.77,0.61,1,8029
+napier,0069-gif.gif,1036627,paia 0.2.0,614560,0.85,0.92,1,596996
+napier,0069-xlsx.xlsx,32485,pza 0.4.0 --best,16983,0.91,0.43,1,8954
+napier,0070-docx.docx,44843,pza 0.4.0 --best,19272,1.18,0.77,1,10205
+napier,0070-gif.gif,527802,paia 0.2.0,330023,0.48,0.48,1,320690
+napier,0070-pptx.pptx,422108,pza 0.4.0 --best,247488,7.67,4.43,1,220428
+napier,0070-xlsx.xlsx,31688,pza 0.4.0 --best,16627,0.81,0.38,1,8801
+napier,0071-docx.docx,45452,pza 0.4.0 --best,18926,1.5,0.8,1,9826
+napier,0071-gif.gif,700957,paia 0.2.0,431725,0.6,0.64,1,408928
+napier,0071-pptx.pptx,73249,pza 0.4.0 --best,31519,0.68,0.61,1,24218
+napier,0071-xlsx.xlsx,21105,pza 0.4.0 --best,8714,0.4,0.31,1,3744
+napier,0072-docx.docx,40586,pza 0.4.0 --best,16925,1.83,1.05,1,10830
+napier,0072-gif.gif,609380,paia 0.2.0,340158,0.52,0.54,1,314005
+napier,0072-xlsx.xlsx,18806,pza 0.4.0 --best,8177,0.35,0.27,1,3533
+napier,0073-docx.docx,21062,pza 0.4.0 --best,9872,0.39,0.3,1,5642
+napier,0073-gif.gif,707999,paia 0.2.0,413882,0.61,0.63,1,392700
+napier,0073-xlsx.xlsx,20076,pza 0.4.0 --best,8494,0.38,0.32,1,3657
+napier,0074-docx.docx,2160972,pza 0.4.0 --best,785638,137.55,111.45,1,769175
+napier,0074-gif.gif,513284,paia 0.2.0,304326,0.46,0.45,1,285781
+napier,0074-xlsx.xlsx,26452,pza 0.4.0 --best,10260,0.39,0.43,1,4502
+napier,0075-docx.docx,342170,pza 0.4.0 --best,110197,9.88,5.51,1,51731
+napier,0075-gif.gif,857542,paia 0.2.0,541955,0.74,0.76,1,535242
+napier,0075-pptx.pptx,96751,pza 0.4.0 --best,40723,1.25,0.33,1,33980
+napier,0075-xlsx.xlsx,20910,pza 0.4.0 --best,8838,0.41,0.31,1,3913
+napier,0076-docx.docx,37993,pza 0.4.0 --best,15948,0.91,0.86,1,8393
+napier,0076-gif.gif,498117,paia 0.2.0,324878,0.43,0.43,1,311194
+napier,0076-xlsx.xlsx,25576,pza 0.4.0 --best,10099,0.45,0.4,1,4442
+napier,0077-docx.docx,35246,pza 0.4.0 --best,13300,0.75,0.54,1,6621
+napier,0077-gif.gif,763228,paia 0.2.0,426080,0.65,0.67,1,395759
+napier,0077-xlsx.xlsx,67527,pza 0.4.0 --best,31635,1.41,0.81,1,16317
+napier,0078-docx.docx,22330,pza 0.4.0 --best,9306,0.48,0.35,1,4789
+napier,0078-gif.gif,858361,paia 0.2.0,470605,0.72,0.74,1,426973
+napier,0078-pptx.pptx,77762,pza 0.4.0 --best,31589,0.94,0.82,1,25094
+napier,0078-xlsx.xlsx,1207159,pza 0.4.0 --best,404626,19.9,18.52,1,163189
+napier,0079-docx.docx,29036,pza 0.4.0 --best,11643,0.58,0.5,1,6798
+napier,0079-gif.gif,569523,paia 0.2.0,329703,0.51,0.51,1,310939
+napier,0079-xlsx.xlsx,281818,pza 0.4.0 --best,47014,3.28,2.88,1,26505
+napier,0080-docx.docx,19379,pza 0.4.0 --best,9466,0.49,0.32,1,3719
+napier,0080-gif.gif,791266,paia 0.2.0,436709,0.67,0.71,1,412952
+napier,0080-pptx.pptx,306079,pza 0.4.0 --best,101918,4.98,2.9,1,75648
+napier,0080-xlsx.xlsx,28723,pza 0.4.0 --best,16776,0.92,0.36,1,8558
+napier,0081-docx.docx,25772,pza 0.4.0 --best,10370,0.57,0.46,1,5650
+napier,0081-gif.gif,715757,paia 0.2.0,451951,0.6,0.65,1,437980
+napier,0081-xlsx.xlsx,48960,pza 0.4.0 --best,26108,1.9,0.82,1,12081
+napier,0082-docx.docx,59039,pza 0.4.0 --best,29706,1.92,1.39,1,16870
+napier,0082-gif.gif,580994,paia 0.2.0,336357,0.51,0.53,1,319056
+napier,0082-xlsx.xlsx,5681256,pza 0.4.0 --best,1792192,120.39,122.12,1,508888
+napier,0083-docx.docx,38454,pza 0.4.0 --best,17048,1.23,0.81,1,8650
+napier,0083-gif.gif,664933,paia 0.2.0,316650,0.57,0.56,1,293304
+napier,0083-pptx.pptx,559405,pza 0.4.0 --best,355927,10.64,4.7,1,335999
+napier,0083-xlsx.xlsx,770293,pza 0.4.0 --best,138997,22.11,20.41,1,73968
+napier,0084-docx.docx,38284,pza 0.4.0 --best,12641,1.35,1.32,1,6346
+napier,0084-gif.gif,678940,paia 0.2.0,391545,0.61,0.58,1,365717
+napier,0084-xlsx.xlsx,177226,pza 0.4.0 --best,58957,5.63,1.59,1,25564
+napier,0085-docx.docx,46420,pza 0.4.0 --best,21740,2.89,2.29,1,8654
+napier,0085-gif.gif,505687,paia 0.2.0,277210,0.45,0.44,1,257311
+napier,0085-pptx.pptx,292389,pza 0.4.0 --best,107775,20.63,4.35,1,88548
+napier,0085-xlsx.xlsx,36347,pza 0.4.0 --best,17790,0.77,0.48,1,12371
+napier,0086-docx.docx,94387,pza 0.4.0 --best,32344,1.35,0.55,1,24390
+napier,0086-gif.gif,582566,paia 0.2.0,344804,0.51,0.5,1,325020
+napier,0086-xlsx.xlsx,23408,pza 0.4.0 --best,13819,0.86,0.38,1,6073
+napier,0087-docx.docx,663565,pza 0.4.0 --best,272559,25.88,25.64,1,123733
+napier,0087-gif.gif,731507,paia 0.2.0,444711,0.63,0.63,1,426867
+napier,0087-xlsx.xlsx,24541,pza 0.4.0 --best,11161,0.43,0.3,1,6190
+napier,0088-docx.docx,55171,pza 0.4.0 --best,26931,2.27,0.99,1,19515
+napier,0088-gif.gif,574490,paia 0.2.0,338455,0.5,0.5,1,321892
+napier,0088-xlsx.xlsx,16613,pza 0.4.0 --best,7985,0.25,0.2,1,4043
+napier,0089-docx.docx,2208210,pza 0.4.0 --best,1427056,13.55,12.05,1,1369009
+napier,0089-gif.gif,260532,paia 0.2.0,146887,0.25,0.25,1,137595
+napier,0089-xlsx.xlsx,10590,pza 0.4.0 --best,4674,0.14,0.13,1,1567
+napier,0090-docx.docx,1740839,pza 0.4.0 --best,1170819,14.03,9.91,1,1121636
+napier,0090-gif.gif,852143,paia 0.2.0,550408,0.71,0.74,1,528318
+napier,0090-xlsx.xlsx,29877,pza 0.4.0 --best,17354,0.96,0.39,1,8801
+napier,0091-docx.docx,63152,pza 0.4.0 --best,35087,0.64,0.48,1,29747
+napier,0091-gif.gif,542884,paia 0.2.0,332689,0.48,0.47,1,319076
+napier,0091-xlsx.xlsx,30844,pza 0.4.0 --best,17925,0.99,0.4,1,9157
+napier,0092-docx.docx,38650,pza 0.4.0 --best,15695,0.84,0.68,1,8181
+napier,0092-gif.gif,632433,paia 0.2.0,400149,0.54,0.55,1,390282
+napier,0092-xlsx.xlsx,1071070,pza 0.4.0 --best,189967,17.37,15.65,1,90549
+napier,0093-docx.docx,208792,pza 0.4.0 --best,133085,2.11,0.84,1,124198
+napier,0093-gif.gif,500386,paia 0.2.0,322222,0.44,0.44,1,312431
+napier,0093-xlsx.xlsx,23796,pza 0.4.0 --best,8945,0.47,0.34,1,4797
+napier,0094-docx.docx,1813726,pza 0.4.0 --best,894016,63.81,44.33,1,834652
+napier,0094-gif.gif,546766,paia 0.2.0,306760,0.49,0.47,1,288325
+napier,0094-xlsx.xlsx,25452,pza 0.4.0 --best,9834,0.52,0.37,1,4653
+napier,0095-docx.docx,24178,pza 0.4.0 --best,11894,0.74,0.5,1,5235
+napier,0095-gif.gif,624058,paia 0.2.0,368492,0.55,0.52,1,342161
+napier,0095-xlsx.xlsx,32480,pza 0.4.0 --best,11999,0.62,0.45,1,5848
+napier,0096-docx.docx,43767,pza 0.4.0 --best,18871,1.14,0.81,1,9930
+napier,0096-gif.gif,816012,paia 0.2.0,419625,0.66,0.64,1,389599
+napier,0096-xlsx.xlsx,69100,pza 0.4.0 --best,29280,1.27,0.93,1,19987
+napier,0097-docx.docx,37393,pza 0.4.0 --best,14115,0.88,0.91,1,6995
+napier,0097-gif.gif,653559,paia 0.2.0,394289,0.55,0.5,1,380515
+napier,0097-pptx.pptx,982733,pza 0.4.0 --best,367702,15.21,6.76,1,278236
+napier,0097-xlsx.xlsx,92909,pza 0.4.0 --best,38966,1.39,1.25,1,27023
+napier,0098-docx.docx,28189,pza 0.4.0 --best,10504,0.41,0.33,1,6051
+napier,0098-gif.gif,627054,paia 0.2.0,318685,0.52,0.48,1,294169
+napier,0098-xlsx.xlsx,1358145,pza 0.4.0 --best,475208,21.59,20.57,1,192699
+napier,0099-docx.docx,161834,pza 0.4.0 --best,49425,1.45,0.58,1,40003
+napier,0099-gif.gif,625572,paia 0.2.0,339904,0.51,0.46,1,316692
+napier,0099-xlsx.xlsx,10305,pza 0.4.0 --best,4876,0.12,0.12,1,1886
+napier,0100-docx.docx,352299,pza 0.4.0 --best,143318,5.38,3.65,1,108947
+napier,0100-gif.gif,502472,paia 0.2.0,275745,0.41,0.39,1,254442
+napier,0100-xlsx.xlsx,10292,pza 0.4.0 --best,4862,0.14,0.12,1,1872
+poi,0-www-crossref-org.lib.rivier.edu_education-files_suffix-generator.xlsm,28479,pza 0.4.0 --best,19376,0.91,0.3,1,13028
+poi,45544.xlsx,43042,pza 0.4.0 --best,15353,0.53,0.49,1,9185
+poi,45690.docm,49596,pza 0.4.0 --best,29963,1.21,0.89,1,22235
+poi,47813.xlsx,54880,pza 0.4.0 --best,15034,0.99,0.69,1,6977
+poi,51187.pptx,45681,pza 0.4.0 --best,11841,0.54,0.44,1,5343
+poi,51710.xlsx,85202,pza 0.4.0 --best,9759,2.04,1.79,1,1623
+poi,52449.docx,18854,pza 0.4.0 --best,6650,0.3,0.23,1,2785
+poi,54399.xlsx,17761,pza 0.4.0 --best,6520,0.17,0.17,1,3142
+poi,56011.xlsx,26911,pza 0.4.0 --best,12380,0.11,0.1,1,8696
+poi,57171_57163_57165.xlsx,32353,pza 0.4.0 --best,15281,0.4,0.22,1,9628
+poi,57181.xlsm,334727,pza 0.4.0 --best,82164,4.75,4.21,1,47042
+poi,57523.xlsx,50590,pza 0.4.0 --best,19518,1.1,0.81,1,11578
+poi,59378.docx,26063,pza 0.4.0 --best,10406,1.66,0.76,1,4714
+poi,60158.docm,15617,pza 0.4.0 --best,8212,0.22,0.19,1,4697
+poi,60329.docx,31124,pza 0.4.0 --best,18916,0.39,0.42,1,16307
+poi,60810.pptx,874522,pza 0.4.0 --best,325395,26.1,9.19,1,244805
+poi,61495-test.xlsm,20344,pza 0.4.0 --best,12710,0.71,0.31,1,6933
+poi,61515.pptx,29270,pza 0.4.0 --best,7351,1.08,0.31,1,2185
+poi,61652.xlsx,17614,pza 0.4.0 --best,8947,0.6,0.19,1,4053
+poi,61745.docx,37030,pza 0.4.0 --best,14238,1.31,0.48,1,4646
+poi,62629_toMerge.xlsx,21827,pza 0.4.0 --best,12942,0.49,0.17,1,8223
+poi,63200.pptx,36778,pza 0.4.0 --best,12191,1.65,0.4,1,6434
+poi,65016.xlsx,307821,pza 0.4.0 --best,62279,5.94,5.99,1,19170
+poi,65099.docx,17126,pza 0.4.0 --best,8503,0.67,0.24,1,4189
+poi,AverageTaxRates.xlsx,23107,pza 0.4.0 --best,9039,0.36,0.29,1,4226
+poi,Bug54771b.docx,39666,pza 0.4.0 --best,11806,0.35,0.33,1,7389
+poi,Bug64561.docx,17630,pza 0.4.0 --best,7703,2.56,0.31,1,3350
+poi,CVLKRA-KYC_Download_File_Structure_V3.1.xlsx,204480,pza 0.4.0 --best,26520,2.44,2.44,1,14440
+poi,ConditionalFormattingSamples.xlsx,654688,pza 0.4.0 --best,203096,11.57,5.57,1,89523
+poi,Divino_Revelado.pptx,523999,pza 0.4.0 --best,344751,2.62,2.03,1,310566
+poi,ElapsedFormatTests.xlsx,36062,pza 0.4.0 --best,18147,0.33,0.26,1,13574
+poi,ExcelWithAttachments.xlsm,62646,pza 0.4.0 --best,46548,0.93,0.54,1,19628
+poi,FieldCodes.docx,17034,pza 0.4.0 --best,6140,0.26,0.23,1,2031
+poi,IllustrativeCases.docx,22858,pza 0.4.0 --best,11634,0.91,0.58,1,4497
+poi,KEY02.pptx,2282394,pza 0.4.0 --best,1495614,32.31,24.59,1,929290
+poi,MultipleCoreProperties.docx,43853,pza 0.4.0 --best,14966,0.45,0.34,1,9870
+poi,OPCCompliance_DerivedPartNameFAIL.docx,24759,pza 0.4.0 --best,13521,0.38,0.3,1,8013
+poi,OverlappingRelations.pptx,38135,pza 0.4.0 --best,12136,0.42,0.35,1,5376
+poi,PPT2016withComment.pptx,36193,pza 0.4.0 --best,11923,1.53,0.47,1,6091
+poi,SampleShow.pptx,39083,pza 0.4.0 --best,12346,1.43,0.44,1,5659
+poi,TestPackageCommon.docx,24745,pza 0.4.0 --best,13514,0.36,0.28,1,8008
+poi,TextFormatTests.xlsx,47360,pza 0.4.0 --best,27071,0.15,0.15,1,23152
+poi,WithDrawing.xlsx,101696,pza 0.4.0 --best,38636,0.77,0.47,1,32130
+poi,WithMaster.pptx,47505,pza 0.4.0 --best,18836,0.46,0.45,1,10885
+poi,WordWithAttachments.docx,144959,pza 0.4.0 --best,99962,0.77,0.46,1,86172
+poi,aptia.pptx,398175,pza 0.4.0 --best,126788,2.98,1.71,1,103742
+poi,at.ecodesign.www_downloads_Vertiefungsvortrag_elektronik.pptx,1949517,pza 0.4.0 --best,1303689,5.99,4.42,1,1161425
+poi,atp.xlsx,38593,pza 0.4.0 --best,21359,0.14,0.12,1,17793
+poi,au.asn.aes.www_conferences_2011_presentations_Fri_20Room4Level4_20930_20Maloney.pptx,536086,pza 0.4.0 --best,203688,4.43,3.02,1,173373
+poi,bib-chernigovka.netdo.ru_download_docs_17459.docx,47023,pza 0.4.0 --best,20591,3.95,3.32,1,15574
+poi,bug57031.docx,55889,pza 0.4.0 --best,23467,3.53,2.99,1,8623
+poi,bug59273.potx,617839,pza 0.4.0 --best,244472,5.82,2.56,1,212953
+poi,bug62181.xlsx,874738,pza 0.4.0 --best,173250,14.61,14.71,1,75119
+poi,bug62513.pptx,384775,pza 0.4.0 --best,236865,2.94,2.01,1,125380
+poi,bug64512_embed.xlsx,49746,pza 0.4.0 --best,26871,1.05,0.39,1,15962
+poi,bug65551.pptx,34383,pza 0.4.0 --best,14707,2.05,0.47,1,8781
+poi,bug66675.xlsx,44438,pza 0.4.0 --best,11212,1.02,0.96,1,3022
+poi,ca.ubc.cs.people__emhill_presentations_HowWeRefactor.pptx,2059644,pza 0.4.0 --best,706243,16.62,17.22,1,650363
+poi,checkboxes.docx,20800,pza 0.4.0 --best,7876,0.28,0.25,1,3367
+poi,clusterfuzz-testcase-minimized-POIXWPFFuzzer-5564805011079168.docx,34995,pza 0.4.0 --best,20595,0.46,0.29,1,12421
+poi,commentTest.xlsx,36701,pza 0.4.0 --best,19313,0.31,0.23,1,15288
+poi,copy-slide-demo.pptx,31301,pza 0.4.0 --best,8471,1.04,0.35,1,3223
+poi,ececapstonespring2012.pptx,178541,pza 0.4.0 --best,34520,4.11,2.29,1,22164
+poi,hello-world-signed-twice.docx,16099,pza 0.4.0 --best,7999,0.21,0.18,1,4452
+poi,issue_51265_2.docx,421828,pza 0.4.0 --best,406585,2.04,1.99,1,221646
+poi,issue_51265_3.docx,529742,pza 0.4.0 --best,393552,0.47,0.31,1,371974
+poi,ms-office-2010-signed.docx,16142,pza 0.4.0 --best,7167,0.21,0.2,1,3394
+poi,pptx2svg.pptx,149172,pza 0.4.0 --best,90079,0.54,0.36,1,62984
+poi,prProps.pptx,30976,pza 0.4.0 --best,11157,0.31,0.31,1,6706
+poi,radar-chart.pptx,43689,pza 0.4.0 --best,18825,1.32,0.35,1,7553
+poi,signed.docx,23428,pza 0.4.0 --best,17368,0.31,0.29,1,13482
+poi,smartart-rotated-text.pptx,43459,pza 0.4.0 --best,17275,1.86,0.6,1,9856
+poi,stress001.docx,16997,pza 0.4.0 --best,8753,0.46,0.29,1,3456
+poi,stress010.docx,263616,pza 0.4.0 --best,140734,5.52,4.72,1,82513
+poi,stress014.docx,240784,pza 0.4.0 --best,116912,1.38,0.77,1,99484
+poi,stress015.docx,343372,pza 0.4.0 --best,164221,4.95,1.41,1,135183
+poi,stress023.docx,358387,pza 0.4.0 --best,191467,3.92,1.67,1,165754
+poi,table_test.pptx,28935,pza 0.4.0 --best,8117,0.31,0.33,1,3636
+poi,templatePPTWithOnlyOneText.pptx,33671,pza 0.4.0 --best,9546,1.4,0.42,1,4090
+poi,testPPT.pptx,36518,pza 0.4.0 --best,11899,0.46,0.43,1,5602
+poi,truncated62886.docx,19785,pza 0.4.0 --best,8896,0.37,0.24,1,3728
+poi,workbookProtection_not_protected.xlsx,28728,pza 0.4.0 --best,14276,0.12,0.11,1,10677
+poi,workbookProtection_workbook_windows_protected.xlsx,28739,pza 0.4.0 --best,14272,0.13,0.1,1,10680
+poi,workbookProtection_worksheet_protected.xlsx,28754,pza 0.4.0 --best,14291,0.11,0.11,1,10693
