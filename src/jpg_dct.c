@@ -15,19 +15,26 @@ static const int16_t basis[8][8] = {
 };
 
 void jpg_idct(const int32_t in[64], int32_t out[64]) {
-    int32_t t[64];
-    for (int v = 0; v < 8; v++)
-        for (int x = 0; x < 8; x++) {
-            int32_t s = 0;
-            for (int u = 0; u < 8; u++) s += in[v * 8 + u] * basis[u][x];
-            t[v * 8 + x] = s >> 9;                               /* Q3 */
+    /* most coefficients are 0, and often whole rows */
+    int32_t t[64], some[8] = {0};
+    for (int v = 0; v < 8; v++) {
+        int32_t s[8] = {0};
+        for (int u = 0; u < 8; u++) {
+            const int32_t c = in[v * 8 + u];
+            if (!c) continue;
+            some[v] = 1;
+            for (int x = 0; x < 8; x++) s[x] += c * basis[u][x];
         }
-    for (int y = 0; y < 8; y++)
-        for (int x = 0; x < 8; x++) {
-            int32_t s = 0;
-            for (int v = 0; v < 8; v++) s += t[v * 8 + x] * basis[v][y];
-            out[y * 8 + x] = s >> 11;
+        for (int x = 0; x < 8; x++) t[v * 8 + x] = s[x] >> 9;    /* Q3 */
+    }
+    for (int y = 0; y < 8; y++) {
+        int32_t s[8] = {0};
+        for (int v = 0; v < 8; v++) {
+            if (!some[v]) continue;
+            for (int x = 0; x < 8; x++) s[x] += t[v * 8 + x] * basis[v][y];
         }
+        for (int x = 0; x < 8; x++) out[y * 8 + x] = s[x] >> 11;
+    }
 }
 
 void jpg_fdct(const int32_t in[64], int32_t out[64]) {

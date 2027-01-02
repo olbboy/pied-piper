@@ -1,21 +1,40 @@
 /* codec_jpg2.c — see codec_jpg2.h. What it says about a coefficient is part of the format. */
 #include "codec_jpg2.h"
+#include "cm_avx2.h"
 #include "cm_ols.h"
 #include "jpg_dct.h"
 #include <stdlib.h>
 #include <string.h>
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 #define NMAG    22             /* contexts per magnitude decision */
 #define NNODE   11             /* decisions a magnitude may take before its lower bits */
 #define NSETS   8
 #define SETMAX  1024
-#define NIN     (2 * NMAG + 1)
 #define NLOW    10             /* contexts per lower bit */
-#define NLOWIN  (2 * NLOW + 1)
 #define NSIGN   15
-#define NSIGNIN (2 * NSIGN + 5)
 #define NCNT    13             /* contexts per bit of a count */
-#define NCNTIN  (2 * NCNT + 1)
+/* Inputs come in eights, as they are summed: the estimates, which start at 0, their
+ * histories, and where there is room what does not depend on a context. Inputs that
+ * are not in use are 0, and so neither count nor learn. */
+#define MAG_H   24             /* where the histories start */
+#define NIN     48
+#define LOW_H   16
+#define NLOWIN  32
+#define SIGN_H  16
+#define SIGN_ODDS 32           /* where what the fits say starts */
+#define NSIGNIN 40
+#define CNT_H   16
+#define NCNTIN  32
+#define MAG_ALWAYS  256        /* the input that is the same for all */
+#define LOW_ALWAYS  128
+#define SIGN_ALWAYS 128
+#define CNT_ALWAYS  256
+#define VIEWS   24             /* the most contexts there are, in eights */
 #define NFIT    13             /* inputs of the fitted predictors */
 #define NLEV    14             /* inputs of the magnitude estimate */
 #ifndef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
@@ -35,17 +54,19 @@
 #define REACH_Y 40
 #define RIM     4
 
-/* One estimate for each history, and the histories themselves: how many zeros and
- * ones came lately, four bits each. */
+/* One estimate for each history: how many zeros and ones came lately, four bits each. */
 typedef struct { cm_slot_t p[256]; } story_t;
-typedef struct { cm_slot_t *s; uint8_t *h; } table_t;
+/* What a context of a small table keeps: an estimate and a history, side by side, as
+ * what takes time is to fetch them. */
+typedef struct { cm_slot_t s; uint8_t h; } cell_t;
 
 struct jpg2_model {
     cm_slot_t *mag;            /* lines of 16: NNODE estimates, then their histories */
     int        bits;
-    table_t    low, sign, cnt;
+    cell_t    *low, *sign, *cnt;
     story_t    imag[NMAG][NNODE], ilow[NLOW], isign[NSIGN], icnt[NCNT];
-    int32_t    trust[256];
+    int32_t    trust[256], bold[256];
+    uint8_t    next[2][256];   /* a history, and what it is after a 0 or a 1 */
     /* magnitudes */
     int32_t    w[NSETS][SETMAX * 16][NIN];
     int32_t    wf[SETMAX * 16][NSETS];
@@ -62,6 +83,7 @@ struct jpg2_model {
     int32_t    lev[3][64][NLEV];
     int32_t    seen[(size_t)1 << SEENBITS];        /* block that went on from a state like this */
     cm_ac_t   *ac;
+    void      *whole, *slots;  /* what was allocated, of which this and `mag` are the aligned part */
 #ifdef JPG_STATS
     double cost[8]; int cat;
 #endif
@@ -77,30 +99,46 @@ struct jpg2_model {
 #define CAT(m, c) ((void)0)
 #endif
 
+/* What came last counts most: of the other kind, more than two are soon forgotten. */
+static uint8_t history(uint8_t h, int bit) {
+    int same = bit ? h >> 4 : h & 15, other = bit ? h & 15 : h >> 4;
+    if (same < 15) same++;
+    if (other > 2) other = other == 3 ? 2 : (other + 3) / 2;
+    return (uint8_t)(bit ? other | same << 4 : same | other << 4);
+}
+
+/* The start of a line of the cache. */
+static void *aligned(void *p) { return p ? (char *)p + (-(uintptr_t)p & 63) : NULL; }
+
 void jpg2_free(jpg2_model_t *m) {
     if (!m) return;
-    free(m->mag);
-    free(m->low.s); free(m->sign.s); free(m->cnt.s);
-    free(m->low.h); free(m->sign.h); free(m->cnt.h);
-    free(m);
+    free(m->slots);
+    free(m->low); free(m->sign); free(m->cnt);
+    free(m->whole);
 }
 
 /* `parts` tables of 2^SMALLBITS each */
-static int table_new(table_t *t, size_t parts) {
-    t->s = cm_slots_new(parts << SMALLBITS);
-    t->h = calloc(parts << SMALLBITS, 1);
-    return t->s && t->h ? 0 : -1;
+static cell_t *table_new(size_t parts) {
+    const size_t n = parts << SMALLBITS;
+    cell_t *t = malloc(n * sizeof *t);
+    static const cell_t fresh = {CM_SLOT_INIT, 0};
+    for (size_t i = 0; t && i < n; i++) t[i] = fresh;
+    return t;
 }
 
 jpg2_model_t *jpg2_new(size_t bytes) {
     cm_init();
-    jpg2_model_t *m = calloc(1, sizeof *m);
+    void *whole = calloc(1, sizeof(jpg2_model_t) + 64);
+    jpg2_model_t *m = aligned(whole);
     if (!m) return NULL;
+    m->whole = whole;
     m->bits = MAGBITS;
     while (m->bits < MAGMOST && ((size_t)1 << m->bits) / 4 < bytes) m->bits++;
     const size_t nm = (size_t)NMAG << m->bits;
-    m->mag = cm_slots_new(nm);
-    if (!m->mag || table_new(&m->low, NLOW) || table_new(&m->sign, NSIGN) || table_new(&m->cnt, NCNT)) { jpg2_free(m); return NULL; }
+    m->slots = cm_slots_new(nm + 16);
+    m->mag = aligned(m->slots);
+    m->low = table_new(NLOW); m->sign = table_new(NSIGN); m->cnt = table_new(NCNT);
+    if (!m->mag || !m->low || !m->sign || !m->cnt) { jpg2_free(m); return NULL; }
     for (size_t i = 0; i < nm; i += 16) memset(m->mag + i + NNODE, 0, (16 - NNODE) * sizeof *m->mag);
 
     story_t fresh;
@@ -113,21 +151,22 @@ jpg2_model_t *jpg2_new(size_t bytes) {
     for (int k = 0; k < NSIGN; k++) m->isign[k] = fresh;
     for (int k = 0; k < NCNT; k++) m->icnt[k] = fresh;
 
-    for (int k = 0; k < 256; k++) m->trust[k] = (2 * k + 1) * 4096 / (2 * k + 4);
+    for (int k = 0; k < 256; k++) { m->trust[k] = (2 * k + 1) * 4096 / (2 * k + 4); m->bold[k] = 32 + 384 / (k + 8); }
+    for (int b = 0; b < 2; b++) for (int h = 0; h < 256; h++) m->next[b][h] = history((uint8_t)h, b);
     for (int i = 0; i < SETMAX * 16; i++)
         for (int s = 0; s < NSETS; s++) {
-            for (int k = 0; k < 2 * NMAG; k++) m->w[s][i][k] = CM_W_ONE * 3 / 4 / NMAG;
+            for (int k = 0; k < NMAG; k++) m->w[s][i][k] = m->w[s][i][MAG_H + k] = CM_W_ONE * 3 / 4 / NMAG;
             m->wf[i][s] = CM_W_ONE / NSETS;
         }
     for (int a = 0; a < 2; a++) cm_apm_init(m->apm[a], SETMAX * 16);
     for (int s = 0; s < 2; s++) {
-        for (int i = 0; i < 24 * 16; i++) for (int k = 0; k < 2 * NLOW; k++) m->wlow[s][i][k] = CM_W_ONE / NLOW;
+        for (int i = 0; i < 24 * 16; i++) for (int k = 0; k < NLOW; k++) m->wlow[s][i][k] = m->wlow[s][i][LOW_H + k] = CM_W_ONE / NLOW;
         for (int i = 0; i < 12 * 64; i++) for (int k = 0; k < NCNT; k++) m->wcnt[s][i][k] = CM_W_ONE * 3 / 2 / NCNT;
     }
     for (int s = 0; s < 3; s++)
         for (int i = 0; i < SETMAX; i++) {
             for (int k = 0; k < NSIGN; k++) m->wsign[s][i][k] = CM_W_ONE / 6;
-            m->wsign[s][i][2 * NSIGN] = CM_W_ONE / 2;
+            m->wsign[s][i][SIGN_ODDS] = CM_W_ONE / 2;
         }
     for (int c = 0; c < 3; c++)
         for (int i = 0; i < 64; i++) {
@@ -137,32 +176,147 @@ jpg2_model_t *jpg2_new(size_t bytes) {
     return m;
 }
 
-/* What came last counts most: of the other kind, more than two are soon forgotten. */
-CM_INLINE uint8_t history(uint8_t h, int bit) {
-    int same = bit ? h >> 4 : h & 15, other = bit ? h & 15 : h >> 4;
-    if (same < 15) same++;
-    if (other > 2) other = other == 3 ? 2 : (other + 3) / 2;
-    return (uint8_t)(bit ? other | same << 4 : same | other << 4);
+/* This is about to be needed. */
+CM_INLINE void fetch(const void *p) {
+#ifdef __GNUC__
+    __builtin_prefetch(p, 1);
+#else
+    (void)p;
+#endif
 }
-
-/* an estimate as an input: the less it has seen, the less it says */
-CM_INLINE int32_t said(const jpg2_model_t *m, cm_slot_t s) { return cm_slot_st(s) * m->trust[s & 255] / 4096; }
 
 CM_INLINE int sure(int p) { return p < 1 ? 1 : p > 65535 ? 65535 : p; }
 
-/* n contexts looked up in one of the small tables, with their two inputs each */
-typedef struct { cm_slot_t *s, *i; uint8_t *h; } look_t;
-CM_INLINE void look(const jpg2_model_t *m, look_t *l, table_t *t, story_t *story, int k, uint32_t hash, int32_t *x, int n) {
-    const size_t at = ((size_t)k << SMALLBITS) + (hash >> (32 - SMALLBITS));
-    l->s = t->s + at; l->h = t->h + at; l->i = &story[k].p[*l->h];
-    x[k] = said(m, *l->s); x[n + k] = cm_slot_st(*l->i);
-}
-CM_INLINE void learn(look_t *l, int n, int bit) {
+/* ---------------- what the contexts say, and what they learn ---------------- */
+
+/* The contexts of one decision: an estimate each, a history, and what came after such
+ * a history in general. */
+typedef struct { cm_slot_t *s[VIEWS], *i[VIEWS]; uint8_t *h[VIEWS]; } views_t;
+
+/* Two inputs for each of n contexts, the second ones from x[at] on. An estimate says
+ * the less, the less it has seen. */
+CM_INLINE void ask(const jpg2_model_t *m, const views_t *v, int n, int at, int32_t *x) {
     for (int k = 0; k < n; k++) {
-        cm_slot_update(l[k].s, bit, 250);
-        cm_slot_update(l[k].i, bit, 255);
-        *l[k].h = history(*l[k].h, bit);
+        const cm_slot_t s = *v->s[k];
+        x[k] = cm_slot_st(s) * m->trust[s & 255] / 4096;
+        x[at + k] = cm_slot_st(*v->i[k]);
     }
+}
+
+/* cm_slot_update for n at once: all go the same way, so it is done by how far, in
+ * products that fit 32 bits. */
+CM_INLINE void move(cm_slot_t *const *at, int n, int bit, uint32_t limit) {
+    uint32_t s[VIEWS], rate[VIEWS];
+    const uint32_t flip = bit ? 0xFFFFFC00u : 0;             /* down to 0 is up to the top */
+    for (int k = 0; k < n; k++) { s[k] = *at[k]; rate[k] = (uint32_t)cm_rate_tab[s[k] & 1023]; }
+    for (int k = 0; k < n; k++) {
+        const uint32_t v = s[k] ^ flip, p = v >> 10, c = v & 1023;
+        const uint32_t q = p - (((p >> 8) * rate[k] + ((p & 255) * rate[k] >> 8)) >> 8);
+        s[k] = (q << 10 | (c + (c < limit))) ^ flip;
+    }
+    for (int k = 0; k < n; k++) *at[k] = s[k];
+}
+
+CM_INLINE void learn(const jpg2_model_t *m, const views_t *v, int n, int bit) {
+    move(v->s, n, bit, 250);
+    move(v->i, n, bit, 255);
+    for (int k = 0; k < n; k++) *v->h[k] = m->next[bit][*v->h[k]];
+}
+
+#ifdef CM_AVX2
+/* The same for processors with AVX2. The histories start at n8, which is n rounded up
+ * to eights. */
+CM_VI void ask_v(const jpg2_model_t *m, const views_t *v, int n, int n8, int32_t *x) {
+    int32_t st[VIEWS], tr[VIEWS];
+    for (int k = 0; k < n; k++) {
+        const cm_slot_t s = *v->s[k];
+        st[k] = cm_slot_st(s); tr[k] = m->trust[s & 255];
+        x[n8 + k] = cm_slot_st(*v->i[k]);
+    }
+    for (int k = n; k < n8; k++) st[k] = tr[k] = 0;
+    for (int k = 0; k < n8; k += 8) v_store(x + k, v_div(_mm256_mullo_epi32(v_load(st + k), v_load(tr + k)), 12));
+}
+CM_VI __m256i v_dot(const int32_t *x, const int32_t *w, int nin) {
+    __m256i a = v_part(x, w);
+    for (int i = 8; i < nin; i += 8) a = _mm256_add_epi32(a, v_part(x + i, w + i));
+    return a;
+}
+/* cm_train for one or more sets. With |err| < 2^15, (2x * err + 2^14) >> 15 is the same
+ * number, and sixteen of those are had at a time. */
+CM_VI void train_v(int32_t *const *w, const int32_t *x, int nin, const int32_t *err, int sets) {
+    const __m256i top = _mm256_set1_epi32(CM_W_MAX), low = _mm256_set1_epi32(-CM_W_MAX), one = _mm256_set1_epi32(1);
+    __m256i x2[NIN / 16];
+    const int pairs = nin / 16;
+    for (int j = 0; j < pairs; j++)
+        x2[j] = _mm256_blend_epi16(_mm256_slli_epi32(v_load(x + 16 * j), 1), _mm256_slli_epi32(v_load(x + 16 * j + 8), 17), 0xAA);
+    for (int s = 0; s < sets; s++) {
+        int32_t *const q = w[s];
+        if (err[s] != (int16_t)err[s]) { v_train(q, x, nin, err[s]); continue; }
+        const __m256i e = _mm256_set1_epi16((int16_t)err[s]);
+        for (int j = 0; j < pairs; j++) {
+            const __m256i d = _mm256_mulhrs_epi16(x2[j], e);
+            const __m256i a = _mm256_add_epi32(v_load(q + 16 * j), _mm256_madd_epi16(d, one));
+            const __m256i b = _mm256_add_epi32(v_load(q + 16 * j + 8), _mm256_srai_epi32(d, 16));
+            v_store(q + 16 * j, _mm256_max_epi32(_mm256_min_epi32(a, top), low));
+            v_store(q + 16 * j + 8, _mm256_max_epi32(_mm256_min_epi32(b, top), low));
+        }
+        if (nin & 8) v_train(q + 16 * pairs, x + 16 * pairs, 8, err[s]);
+    }
+}
+CM_VI void move_v(cm_slot_t *const *at, int n, int n8, int bit, int limit) {
+    uint32_t s[VIEWS];
+    for (int k = 0; k < n; k++) s[k] = *at[k];
+    for (int k = n; k < n8; k++) s[k] = 0;
+    for (int k = 0; k < n8; k += 8) {
+        const __m256i v = v_load(s + k);
+        v_store(s + k, v_update(v, v_rate(_mm256_and_si256(v, _mm256_set1_epi32(1023))), bit, _mm256_set1_epi32(limit)));
+    }
+    for (int k = 0; k < n; k++) *at[k] = s[k];
+}
+CM_VI void learn_v(const jpg2_model_t *m, const views_t *v, int n, int n8, int bit) {
+    move_v(v->s, n, n8, bit, 250);
+    move_v(v->i, n, n8, bit, 255);
+    for (int k = 0; k < n; k++) *v->h[k] = m->next[bit][*v->h[k]];
+}
+
+CM_V void mag_ask_v(const jpg2_model_t *m, const views_t *v, int32_t *const *w, int32_t *x, int32_t *o) {
+    ask_v(m, v, NMAG, MAG_H, x);
+    x[NMAG] = MAG_ALWAYS;
+    __m256i a[NSETS];
+    for (int s = 0; s < NSETS; s++) a[s] = v_dot(x, w[s], NIN);
+    const __m256i l = _mm256_hadd_epi32(_mm256_hadd_epi32(a[0], a[1]), _mm256_hadd_epi32(a[2], a[3]));
+    const __m256i h = _mm256_hadd_epi32(_mm256_hadd_epi32(a[4], a[5]), _mm256_hadd_epi32(a[6], a[7]));
+    const __m256i t = _mm256_srai_epi32(_mm256_add_epi32(_mm256_permute2x128_si256(l, h, 0x20), _mm256_permute2x128_si256(l, h, 0x31)), 10);
+    v_store(o, _mm256_max_epi32(_mm256_min_epi32(t, _mm256_set1_epi32(CM_ST_MAX)), _mm256_set1_epi32(-CM_ST_MAX)));
+}
+CM_V void mag_learn_v(const jpg2_model_t *m, const views_t *v, int32_t *const *w, const int32_t *x, const int32_t *err, int bit) {
+    train_v(w, x, NIN, err, NSETS);
+    learn_v(m, v, NMAG, MAG_H, bit);
+}
+
+/* and the decisions that take fewer contexts */
+#define FEW(name, N, H, INPUTS, SETS, ALWAYS) \
+    CM_V void name##_ask_v(const jpg2_model_t *m, const views_t *v, int32_t *const *w, int32_t *x, int32_t *o) { \
+        ask_v(m, v, N, H, x); \
+        x[N] = ALWAYS; \
+        for (int s = 0; s < SETS; s++) o[s] = v_st(v_sum(v_dot(x, w[s], INPUTS))); \
+    } \
+    CM_V void name##_learn_v(const jpg2_model_t *m, const views_t *v, int32_t *const *w, const int32_t *x, const int32_t *err, int bit) { \
+        train_v(w, x, INPUTS, err, SETS); \
+        learn_v(m, v, N, H, bit); \
+    }
+FEW(low, NLOW, LOW_H, NLOWIN, 2, LOW_ALWAYS)
+FEW(sign, NSIGN, SIGN_H, NSIGNIN, 3, SIGN_ALWAYS)
+FEW(cnt, NCNT, CNT_H, NCNTIN, 2, CNT_ALWAYS)
+#define IF_AVX2(call, plain) do { if (cm_avx2) call; else plain } while (0)
+#else
+#define IF_AVX2(call, plain) do plain while (0)
+#endif
+
+/* context k of a small table */
+CM_INLINE void look(views_t *v, cell_t *t, story_t *story, int k, uint32_t hash) {
+    cell_t *const c = t + ((size_t)k << SMALLBITS) + (hash >> (32 - SMALLBITS));
+    v->s[k] = &c->s; v->h[k] = &c->h; v->i[k] = &story[k].p[c->h];
 }
 
 /* ---------------- one decision about a magnitude ---------------- */
@@ -178,27 +332,24 @@ typedef struct {
 CM_INLINE void mag_lines(jpg2_model_t *m, mctx_t *c, const uint32_t *h) {
     for (int k = 0; k < NMAG; k++) {
         c->base[k] = m->mag + ((size_t)k << m->bits) + ((cm_hash(h[k], (uint32_t)k) >> (32 - m->bits)) & ~15u);
-#ifdef __GNUC__
-        __builtin_prefetch(c->base[k], 1);
-#endif
+        fetch(c->base[k]);
     }
 }
 
 CM_INLINE int mag_bit(jpg2_model_t *m, mctx_t *c, int bit, int node) {
-    int32_t x[NIN], o[NSETS], *w[NSETS];
-    cm_slot_t *is[NMAG];
-    uint8_t *hs[NMAG];
+    int32_t x[NIN] = {0}, o[NSETS], *w[NSETS];
+    views_t v;
     for (int k = 0; k < NMAG; k++) {
-        hs[k] = (uint8_t *)(c->base[k] + NNODE) + node;
-        is[k] = &m->imag[k][node].p[*hs[k]];
-        x[k] = said(m, c->base[k][node]);
-        x[NMAG + k] = cm_slot_st(*is[k]);
+        v.s[k] = c->base[k] + node;
+        v.h[k] = (uint8_t *)(c->base[k] + NNODE) + node;
+        v.i[k] = &m->imag[k][node].p[*v.h[k]];
     }
-    x[NIN - 1] = 256;
-    for (int s = 0; s < NSETS; s++) {
-        w[s] = m->w[s][c->sel[s] * 16 + node];
-        o[s] = cm_dot(x, w[s], NIN);
-    }
+    for (int s = 0; s < NSETS; s++) w[s] = m->w[s][c->sel[s] * 16 + node];
+    IF_AVX2(mag_ask_v(m, &v, w, x, o), {
+        ask(m, &v, NMAG, MAG_H, x);
+        x[NMAG] = MAG_ALWAYS;
+        for (int s = 0; s < NSETS; s++) o[s] = cm_dot(x, w[s], NIN);
+    });
     int32_t *wf = m->wf[c->sel[0] * 16 + node];
     const int st = cm_dot(o, wf, NSETS), p = cm_squash(st);
     cm_apm_t a0, a1;
@@ -208,20 +359,20 @@ CM_INLINE int mag_bit(jpg2_model_t *m, mctx_t *c, int bit, int node) {
     bit = cm_ac_code(m->ac, bit, (uint32_t)pf);
     STAT(m, pf, bit);
     const int t = bit ? 65535 : 0;
+    int32_t err[NSETS];
     for (int s = 0; s < NSETS; s++) {
         /* bold at first, steadier with experience */
         uint8_t *n = &m->wn[s][c->sel[s] * 16 + node];
-        cm_train(w[s], x, NIN, (t - cm_squash(o[s])) * (32 + 384 / (*n + 8)) / 64);
+        err[s] = (t - cm_squash(o[s])) * m->bold[*n] / 64;
         if (*n < 255) ++*n;
     }
     cm_train(wf, o, NSETS, (t - p) >> 6);
     cm_apm_update(&a0, bit, 5);
     cm_apm_update(&a1, bit, 5);
-    for (int k = 0; k < NMAG; k++) {
-        cm_slot_update(&c->base[k][node], bit, 250);
-        cm_slot_update(is[k], bit, 255);
-        *hs[k] = history(*hs[k], bit);
-    }
+    IF_AVX2(mag_learn_v(m, &v, w, x, err, bit), {
+        for (int s = 0; s < NSETS; s++) cm_train(w[s], x, NIN, err[s]);
+        learn(m, &v, NMAG, bit);
+    });
     return bit;
 }
 
@@ -239,17 +390,23 @@ CM_INLINE int low_bit(jpg2_model_t *m, mctx_t *c, int bit, int from, int b) {
         cm_hash(at, id * 64 + (uint32_t)qlog(c->lev) + 5000u), cm_hash(at, id * 64 + (uint32_t)qlog(c->fit) + 900000u),
         cm_hash(at, c->echo + 7000000u), cm_hash(at, c->like + 8000000u), cm_hash(at, c->last + 9000000u),
     };
-    look_t l[NLOW];
-    int32_t x[NLOWIN], *w0 = m->wlow[0][sc * 16 + b], *w1 = m->wlow[1][c->id];
-    for (int k = 0; k < NLOW; k++) look(m, &l[k], &m->low, m->ilow, k, cm_hash(h[k], (uint32_t)k), x, NLOW);
-    x[NLOWIN - 1] = 128;
-    const int o0 = cm_dot(x, w0, NLOWIN), o1 = cm_dot(x, w1, NLOWIN), p = sure(cm_squash((o0 + o1) / 2));
+    views_t l;
+    int32_t x[NLOWIN] = {0}, o[2], *const w[2] = {m->wlow[0][sc * 16 + b], m->wlow[1][c->id]};
+    for (int k = 0; k < NLOW; k++) look(&l, m->low, m->ilow, k, cm_hash(h[k], (uint32_t)k));
+    IF_AVX2(low_ask_v(m, &l, w, x, o), {
+        ask(m, &l, NLOW, LOW_H, x);
+        x[NLOW] = LOW_ALWAYS;
+        for (int i = 0; i < 2; i++) o[i] = cm_dot(x, w[i], NLOWIN);
+    });
+    const int p = sure(cm_squash((o[0] + o[1]) / 2));
     bit = cm_ac_code(m->ac, bit, (uint32_t)p);
     STAT(m, p, bit);
     const int t = bit ? 65535 : 0;
-    cm_train(w0, x, NLOWIN, (t - cm_squash(o0)) >> 5);
-    cm_train(w1, x, NLOWIN, (t - cm_squash(o1)) >> 5);
-    learn(l, NLOW, bit);
+    const int32_t err[2] = {(t - cm_squash(o[0])) >> 5, (t - cm_squash(o[1])) >> 5};
+    IF_AVX2(low_learn_v(m, &l, w, x, err, bit), {
+        for (int i = 0; i < 2; i++) cm_train(w[i], x, NLOWIN, err[i]);
+        learn(m, &l, NLOW, bit);
+    });
     return bit;
 }
 
@@ -270,19 +427,24 @@ CM_INLINE int code_mag(jpg2_model_t *m, mctx_t *c, int v, int from) {
 
 /* odds: what the two fits say, as log-odds, each with regard to its error and without */
 CM_INLINE int code_sign(jpg2_model_t *m, int bit, const uint32_t *ctx, int s0, int s1, int s2, const int32_t odds[4]) {
-    int32_t x[NSIGNIN], *w[3] = {m->wsign[0][s0], m->wsign[1][s1], m->wsign[2][s2]};
-    look_t l[NSIGN];
-    int o[3], sum = 0;
-    for (int k = 0; k < NSIGN; k++) look(m, &l[k], &m->sign, m->isign, k, cm_hash(ctx[k], (uint32_t)k + 77), x, NSIGN);
-    for (int k = 0; k < 4; k++) x[2 * NSIGN + k] = odds[k];
-    x[NSIGNIN - 1] = 128;
-    for (int i = 0; i < 3; i++) { o[i] = cm_dot(x, w[i], NSIGNIN); sum += o[i]; }
-    const int p = sure(cm_squash(sum / 3));
+    int32_t x[NSIGNIN] = {0}, o[3], err[3], *const w[3] = {m->wsign[0][s0], m->wsign[1][s1], m->wsign[2][s2]};
+    views_t l;
+    for (int k = 0; k < NSIGN; k++) look(&l, m->sign, m->isign, k, cm_hash(ctx[k], (uint32_t)k + 77));
+    for (int k = 0; k < 4; k++) x[SIGN_ODDS + k] = odds[k];
+    IF_AVX2(sign_ask_v(m, &l, w, x, o), {
+        ask(m, &l, NSIGN, SIGN_H, x);
+        x[NSIGN] = SIGN_ALWAYS;
+        for (int i = 0; i < 3; i++) o[i] = cm_dot(x, w[i], NSIGNIN);
+    });
+    const int p = sure(cm_squash((o[0] + o[1] + o[2]) / 3));
     bit = cm_ac_code(m->ac, bit, (uint32_t)p);
     STAT(m, p, bit);
     const int t = bit ? 65535 : 0;
-    for (int i = 0; i < 3; i++) cm_train(w[i], x, NSIGNIN, (t - cm_squash(o[i])) >> 6);
-    learn(l, NSIGN, bit);
+    for (int i = 0; i < 3; i++) err[i] = (t - cm_squash(o[i])) >> 6;
+    IF_AVX2(sign_learn_v(m, &l, w, x, err, bit), {
+        for (int i = 0; i < 3; i++) cm_train(w[i], x, NSIGNIN, err[i]);
+        learn(m, &l, NSIGN, bit);
+    });
     return bit;
 }
 
@@ -293,18 +455,24 @@ static int code_cnt(jpg2_model_t *m, int v, int nbits, int id, const uint32_t *c
     int node = 1;
     for (int b = nbits - 1; b >= 0; b--) {
         int bit = (v >> b) & 1;
-        int32_t x[NCNTIN], *w0 = m->wcnt[0][id * 64 + node], *w1 = m->wcnt[1][id * 64 + b];
-        look_t l[NCNT];
+        int32_t x[NCNTIN] = {0}, o[2], *const w[2] = {m->wcnt[0][id * 64 + node], m->wcnt[1][id * 64 + b]};
+        views_t l;
         for (int k = 0; k < NCNT; k++)
-            look(m, &l[k], &m->cnt, m->icnt, k, cm_hash(ctx[k] * 64 + (uint32_t)node, (uint32_t)(id * 64 + k)), x, NCNT);
-        x[NCNTIN - 1] = 256;
-        const int o0 = cm_dot(x, w0, NCNTIN), o1 = cm_dot(x, w1, NCNTIN), p = sure(cm_squash((o0 + o1) / 2));
+            look(&l, m->cnt, m->icnt, k, cm_hash(ctx[k] * 64 + (uint32_t)node, (uint32_t)(id * 64 + k)));
+        IF_AVX2(cnt_ask_v(m, &l, w, x, o), {
+            ask(m, &l, NCNT, CNT_H, x);
+            x[NCNT] = CNT_ALWAYS;
+            for (int i = 0; i < 2; i++) o[i] = cm_dot(x, w[i], NCNTIN);
+        });
+        const int p = sure(cm_squash((o[0] + o[1]) / 2));
         bit = cm_ac_code(m->ac, bit, (uint32_t)p);
         STAT(m, p, bit);
         const int t = bit ? 65535 : 0;
-        cm_train(w0, x, NCNTIN, (t - cm_squash(o0)) >> 4);
-        cm_train(w1, x, NCNTIN, (t - cm_squash(o1)) >> 5);
-        learn(l, NCNT, bit);
+        const int32_t err[2] = {(t - cm_squash(o[0])) >> 4, (t - cm_squash(o[1])) >> 5};
+        IF_AVX2(cnt_learn_v(m, &l, w, x, err, bit), {
+            for (int i = 0; i < 2; i++) cm_train(w[i], x, NCNTIN, err[i]);
+            learn(m, &l, NCNT, bit);
+        });
         node = node * 2 + bit;
     }
     return node - (1 << nbits);
@@ -332,9 +500,85 @@ CM_INLINE int apart(const uint8_t *a, const uint8_t *b, int n) {
     return d;
 }
 
+/* The same for a whole rim: four rows of 16 above, which start at `up`, and eight of
+ * 4 to the left. What is above comes first, and if that alone is `most` or more, the
+ * rest does not matter. Every processor of its kind has the instructions used here. */
+CM_INLINE int rims_apart(const uint8_t *up, const uint8_t *left, ptrdiff_t pw, const uint8_t *rim, int most) {
+#if defined(__SSE2__)
+    __m128i s = _mm_setzero_si128();
+    for (int i = 0; i < 4; i++)
+        s = _mm_add_epi32(s, _mm_sad_epu8(_mm_loadu_si128((const __m128i *)(up + i * pw)), _mm_loadu_si128((const __m128i *)(rim + 16 * i))));
+    if (_mm_cvtsi128_si32(s) + _mm_cvtsi128_si32(_mm_srli_si128(s, 8)) >= most) return most;
+    for (int i = 0; i < 8; i += 4) {
+        int32_t v[4];
+        for (int k = 0; k < 4; k++) memcpy(v + k, left + (i + k) * pw, 4);
+        s = _mm_add_epi32(s, _mm_sad_epu8(_mm_setr_epi32(v[0], v[1], v[2], v[3]), _mm_loadu_si128((const __m128i *)(rim + 64 + 4 * i))));
+    }
+    return _mm_cvtsi128_si32(s) + _mm_cvtsi128_si32(_mm_srli_si128(s, 8));
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+    uint16x8_t s = vdupq_n_u16(0);                   /* 96 differences at most stay within 16 bits */
+    for (int i = 0; i < 4; i++) s = vpadalq_u8(s, vabdq_u8(vld1q_u8(up + i * pw), vld1q_u8(rim + 16 * i)));
+    if ((int)vaddvq_u16(s) >= most) return most;
+    for (int i = 0; i < 8; i += 4) {
+        uint32x4_t v = vdupq_n_u32(0);
+        for (int k = 0; k < 4; k++) {
+            uint32_t row;
+            memcpy(&row, left + (i + k) * pw, 4);
+            v = k == 0 ? vsetq_lane_u32(row, v, 0) : k == 1 ? vsetq_lane_u32(row, v, 1) : k == 2 ? vsetq_lane_u32(row, v, 2) : vsetq_lane_u32(row, v, 3);
+        }
+        s = vpadalq_u8(s, vabdq_u8(vreinterpretq_u8_u32(v), vld1q_u8(rim + 64 + 4 * i)));
+    }
+    return (int)vaddvq_u16(s);
+#else
+    int d = 0;
+    for (int i = 0; i < 4; i++) d += apart(up + i * pw, rim + 16 * i, 16);
+    for (int i = 0; i < 8 && d < most; i++) d += apart(left + i * pw, rim + 64 + 4 * i, 4);
+    return d;
+#endif
+}
+
+#ifdef CM_AVX2
+/* The same for eight places next to each other, of which `up` and `left` belong to the
+ * leftmost: differences in d[], or 0 if all are `most` or more. */
+CM_VI int eight_apart_v(const uint8_t *up, const uint8_t *left, ptrdiff_t pw, const uint8_t *rim, int most, uint16_t d[8]) {
+    /* One instruction tells how far four bytes are from those at eight places in a row.
+     * Three bits for each lane: which four of `want`, and with 4, from the fifth place
+     * on. So a lane holds what two fours need. */
+#define PAIR(p, q) _mm256_inserti128_si256(_mm256_castsi128_si256(_mm_loadu_si128((const __m128i *)(p))), _mm_loadu_si128((const __m128i *)(q)), 1)
+    __m256i s = _mm256_setzero_si256();
+    for (int i = 0; i < 4; i++) {
+        const __m256i at = PAIR(up + i * pw, up + i * pw + 8), want = _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *)(rim + 16 * i)));
+        s = _mm256_add_epi16(s, _mm256_add_epi16(_mm256_mpsadbw_epu8(at, want, 2 << 3), _mm256_mpsadbw_epu8(at, want, (4 | 1) | (4 | 3) << 3)));
+    }
+    __m128i t = _mm_add_epi16(_mm256_castsi256_si128(s), _mm256_extracti128_si256(s, 1));
+    if ((_mm_cvtsi128_si32(_mm_minpos_epu16(t)) & 65535) >= most) return 0;
+    const __m256i side = _mm256_loadu_si256((const __m256i *)(rim + 64)), low = _mm256_permute2x128_si256(side, side, 0x00), high = _mm256_permute2x128_si256(side, side, 0x11);
+    s = _mm256_mpsadbw_epu8(PAIR(left, left + pw), low, 0 | 1 << 3);
+    s = _mm256_add_epi16(s, _mm256_mpsadbw_epu8(PAIR(left + 2 * pw, left + 3 * pw), low, 2 | 3 << 3));
+    s = _mm256_add_epi16(s, _mm256_mpsadbw_epu8(PAIR(left + 4 * pw, left + 5 * pw), high, 0 | 1 << 3));
+    s = _mm256_add_epi16(s, _mm256_mpsadbw_epu8(PAIR(left + 6 * pw, left + 7 * pw), high, 2 | 3 << 3));
+#undef PAIR
+    t = _mm_add_epi16(t, _mm_add_epi16(_mm256_castsi256_si128(s), _mm256_extracti128_si256(s, 1)));
+    _mm_storeu_si128((__m128i *)d, t);
+    return (_mm_cvtsi128_si32(_mm_minpos_epu16(t)) & 65535) < most;
+}
+/* A row of places from `x` down to `left`, as look_alike goes through it. Returns where
+ * it has come to, with fewer than eight to go. */
+CM_V int along_v(const uint8_t *row, int x, int left, ptrdiff_t pw, const uint8_t *rim, int *best, int *at) {
+    uint16_t d[8];
+    for (; x - 7 >= left && *best; x -= 8) {
+        const uint8_t *a = row + x - 7 - RIM;
+        if (!eight_apart_v(a - RIM * pw, a, pw, rim, *best, d)) continue;
+        for (int i = 7; i >= 0; i--) if (d[i] < *best) { *best = d[i]; *at = x - 7 + i; }
+    }
+    return x;
+}
+#endif
+
 /* Where nearby does the rim above and to the left look like the one of block (bx, by)?
  * Leaves the coefficients of what is inside there, Q4, and returns how much the rims
- * differ, Q6 per sample. */
+ * differ, Q6 per sample. Of places equally alike the first one counts, going left
+ * along the rows, and up. */
 CM_HOT
 static int look_alike(const plane_t *p, int bx, int by, int32_t out[64]) {
     enum { NOWHERE_LIKE = 1 << 20, ACROSS = RIM + 8 + RIM };
@@ -353,21 +597,22 @@ static int look_alike(const plane_t *p, int bx, int by, int32_t out[64]) {
     for (int y = Y; y >= top && best; y--) {
         /* what overlaps the rows of this block has to be to the left of it */
         const int far = Y - y >= 8 ? X + REACH_X : X - 8, right = far < pw - 8 - r ? far : pw - 8 - r;
-        for (int x = right; x >= left && best; x--) {
+        int x = right;
+#ifdef CM_AVX2
+        if (cm_avx2 && full) {
+            int col = -1;
+            x = along_v(p->px8 + (size_t)y * (size_t)pw, x, left, pw, rim, &best, &col);
+            if (col >= 0) where = (size_t)y * (size_t)pw + (size_t)col;
+        }
+#endif
+        for (; x >= left && best; x--) {
             const size_t at = (size_t)y * (size_t)pw + (size_t)x;
             const uint8_t *a = p->px8 + at - l, *up = a - (ptrdiff_t)t * pw;
-            uint8_t side[8 * RIM] = {0};
             int d = 0;
-            if (full) {                              /* lengths known beforehand are quicker */
-                d = apart(up, rim, ACROSS) + apart(up + 3 * (ptrdiff_t)pw, rim + 3 * ACROSS, ACROSS);
-                if (d >= best) continue;
-                d += apart(up + pw, rim + ACROSS, ACROSS) + apart(up + 2 * (ptrdiff_t)pw, rim + 2 * ACROSS, ACROSS);
-            } else
+            if (full) d = rims_apart(up, a, pw, rim, best);
+            else {
                 for (int i = 0; i < t; i++) d += apart(up + (ptrdiff_t)i * pw, rim + i * ACROSS, l + 8 + r);
-            if (d >= best) continue;
-            if (l) {
-                for (int i = 0; i < 8; i++) memcpy(side + i * RIM, a + (ptrdiff_t)i * pw, RIM);
-                d += apart(side, rim + RIM * ACROSS, 8 * RIM);
+                for (int i = 0; i < (l ? 8 : 0); i++) d += apart(a + (ptrdiff_t)i * pw, rim + RIM * ACROSS + i * RIM, RIM);
             }
             if (d < best) { best = d; where = at; }
         }
@@ -478,6 +723,7 @@ static int code_plane(jpg2_model_t *m, plane_t *p) {
             uint8_t *nz = p->nz + 3 * at;
             int32_t f[64][NFIT];
             uint8_t idle[64];
+            int expect[2][64], asked[64];        /* what the fits said, where they were asked */
             int last1 = 0, last2 = 0, last3 = 0;
             for (int part = 0, k = 0; part < 3; part++) {
                 int len = part ? 7 : 49;
@@ -505,6 +751,7 @@ static int code_plane(jpg2_model_t *m, plane_t *p) {
                     int n = 0;
                     /* past the last coefficient, with none next door either */
                     idle[z] = !rem && !(A[z] | L[z] | D[z] | R[z]);
+                    asked[z] = 0;
                     if (idle[z]) continue;
                     /* what the neighbours' edges leave for this coefficient, Q5 steps */
                     for (int l = 0; l < 2; l++) {
@@ -521,6 +768,7 @@ static int code_plane(jpg2_model_t *m, plane_t *p) {
 
                     int fit = clampi(cm_ols_predict(&m->fit[0][cls][z], x) >> 4, 1 << 15);     /* Q5 */
                     int slow = clampi(cm_ols_predict(&m->fit[1][cls][z], x) >> 4, 1 << 15);
+                    expect[0][z] = fit; expect[1][z] = slow; asked[z] = 1;
                     int an = iabs(A[z]), ln = iabs(L[z]), dn = iabs(D[z]), rn = iabs(R[z]);
                     int near = 13 * (an + ln) + 6 * (dn + rn);                              /* Q5-ish */
                     int i1 = u > 1 || (u && !v) ? iabs(c[z - 1]) : 0, i2 = v > 1 || (v && !u) ? iabs(c[z - 8]) : 0;
@@ -597,6 +845,7 @@ static int code_plane(jpg2_model_t *m, plane_t *p) {
                         }
                     }
                     sofar = stir(sofar, (uint16_t)c[z] + 0x10000u * (uint32_t)k);
+                    fetch(seen(m, sofar + (uint32_t)k + 1));             /* for the next one */
                     if (e.was >= 0) { if (ev != c[z]) echo_lost(&e); else if (val) e.fits++; }
                     /* the estimate learns from what came */
                     int64_t pow = 1024;
@@ -616,9 +865,9 @@ static int code_plane(jpg2_model_t *m, plane_t *p) {
                     if (!any) continue;
                     for (int s = 0; s < 2; s++) {
                         cm_ols_t *o = &m->fit[s][cls][z];
-                        int pr = clampi(cm_ols_predict(o, f[z]) >> 4, 1 << 15), y = c[z] * 32;
+                        const int pr = asked[z] ? expect[s][z] : clampi(cm_ols_predict(o, f[z]) >> 4, 1 << 15), y = c[z] * 32;
                         m->err[s][cls][z] += (iabs(y - pr) * 8 - m->err[s][cls][z]) / 64;
-                        cm_ols_add(o, f[z], y, s ? 11 : 9);
+                        IF_AVX2(cm_ols_add_v(o, f[z], y, s ? 11 : 9), { cm_ols_add(o, f[z], y, s ? 11 : 9); });
                         if (++o->tick >= 16) { o->tick = 0; cm_ols_solve(o, 10); }
                     }
                 }

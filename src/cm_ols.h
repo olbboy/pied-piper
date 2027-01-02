@@ -33,6 +33,30 @@ CM_INLINE void cm_ols_add(cm_ols_t *o, const int32_t *x, int32_t y, int fade) {
     }
 }
 
+#ifdef CM_AVX2
+/* The same, four at a time. Rows start at a multiple of four: what that leaves below
+ * the diagonal is never used. */
+CM_V void cm_ols_add_v(cm_ols_t *o, const int32_t *x, int32_t y, int fade) {
+    const int n = o->n;
+    int64_t v[OLS_COLS] = {0};
+    for (int i = 0; i < n; i++) v[i] = x[i];
+    v[n] = y;
+    /* the moments stay within 2^62; AVX2 shifts 64 bits without regard to signs only */
+    const __m256i bias = _mm256_set1_epi64x((long long)1 << 62), back = _mm256_set1_epi64x((long long)1 << 62 >> fade);
+    const __m128i by = _mm_cvtsi32_si128(fade);
+    for (int i = 0; i < n; i++) {
+        const __m256i xi = _mm256_set1_epi64x(v[i]);
+        int64_t *a = o->a[i];
+        for (int j = i & ~3; j <= n; j += 4) {
+            const __m256i was = v_load(a + j);
+            const __m256i gone = _mm256_sub_epi64(_mm256_srl_epi64(_mm256_add_epi64(was, bias), by), back);
+            const __m256i more = _mm256_slli_epi64(_mm256_mul_epi32(xi, v_load(v + j)), 8);
+            v_store(a + j, _mm256_add_epi64(was, _mm256_sub_epi64(more, gone)));
+        }
+    }
+}
+#endif
+
 /* a * 65536 / d for |a| <= 2^33 and 16 <= d <= 2^33, given r = 2^62 / d: a
  * division is what the processor does slowest. */
 CM_INLINE int64_t cm_ols_div(int64_t a, int64_t d, uint64_t r) {

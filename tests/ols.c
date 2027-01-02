@@ -1,4 +1,4 @@
-/* ols.c — cm_ols_solve in its two forms against each other, on moments of all
+/* ols.c — cm_ols_add and cm_ols_solve in their two forms against each other, on moments of all
  * kinds: tame, collinear, stuck, sudden, as large as they get. The archive tests
  * would only find a difference in what they happen to contain. */
 #include "../src/cm_ols.h"
@@ -28,7 +28,12 @@ int main(void) {
                 if (kind == 5 && R % 50) x[i] = 0;
             }
             if (kind == 4) y = R % 2 ? 1 << 20 : -(1 << 20);
+            b = a;
             cm_ols_add(&a, x, y, fade);
+            cm_ols_add_v(&b, x, y, fade);
+            for (int i = 0; i < n; i++)
+                if (memcmp(a.a[i] + i, b.a[i] + i, (size_t)(n + 1 - i) * sizeof a.a[i][i])) { fprintf(stderr, "case %d, row %d: the moments differ\n", c, t); return 1; }
+            if (t % 2) a = b;                     /* with what it left below the diagonal */
             if (t % 8 != 7) continue;
             b = a;
             cm_ols_solve_c(&a, ridge);
