@@ -14,7 +14,7 @@ Mã được viết mới hoàn toàn. dx-audio và packMP3 dùng LGPL, nên kh�
 
 Không có `-x` thì codec `ts`, `lz` và `vid` vẫn ghi container v2. Riêng `ts` đã đổi cách ghi block từ 26/12/2026: `pp` cũ báo block hỏng khi gặp archive mới, còn archive cũ vẫn đọc được.
 
-Tương tự với `drea c anh.jpg` và `drea c tailieu.docx`: khoảng 0,14 MB/s với JPEG (Lepton khoảng 8 MB/s), còn với zip là khoảng 0,1 MB/s tính theo dữ liệu đã bung. File trên 8 MB không được tự chọn hai codec này; `drea` in một dòng nhắc và dùng `lz`.
+Tương tự với `drea c anh.jpg` và `drea c tailieu.docx`: khoảng 0,16 MB/s với JPEG trên máy Intel có AVX2 (Lepton khoảng 8 MB/s), còn với zip là khoảng 0,1 MB/s tính theo dữ liệu đã bung. File trên 8 MB không được tự chọn hai codec này; `drea` in một dòng nhắc và dùng `lz`.
 
 ## Trộn context thay vì chọn một context
 
@@ -89,7 +89,7 @@ File hỏng, bị cắt, nối nhau hay lẫn rác vẫn khôi phục đúng t�
 
 Từ 02/01/2027, mô hình biết thêm năm điều. Mỗi ngữ cảnh nhớ gần đây ra bao nhiêu bit 0 và bit 1, rồi học xem sau mỗi kiểu lịch sử thường tới gì. Khối mở đầu giống một khối trước đó thì giá trị tiếp theo được chờ đợi ở đây. Trong vùng 48×40 điểm quanh khối, chỗ nào có viền giống viền khối này thì phần bên trong chỗ đó thành gợi ý. Bit thấp của hệ số lớn cũng được đoán, thay vì ghi thẳng; điều này có lợi khi ảnh từng được nén JPEG trước đó, vì khi ấy một số giá trị hay gặp hơn hẳn. Cuối cùng, giá trị có dấu được khớp hai lần: một lần học nhanh, một lần quên chậm.
 
-Mô hình trước đó, `codec_jpg.c`, được giữ lại chỉ để đọc archive cũ. Hai mô hình dùng chung phép biến đổi trong `jpg_dct.c`. Archive có JPEG tạo từ 02/01/2027 cần `drea` mới để giải.
+Mô hình trước đó, `codec_jpg.c`, được giữ lại chỉ để đọc archive cũ. Hai mô hình dùng chung phép biến đổi trong `jpg_dct.c`. Vòng lặp trong cùng của mô hình mới có bản AVX2, và phép so viền dùng lệnh riêng của x86-64 và ARM64; bản C thường ra đúng cùng kết quả ([báo cáo](../plans/reports/benchmark-270102-1645-drea-jpeg-speed-report.md)). Archive có JPEG tạo từ 02/01/2027 cần `drea` mới để giải.
 
 **Dữ liệu kèm theo ảnh.** Hồ sơ màu (ICC) là bảng số nói mỗi mã màu in hoặc hiện ra thành màu gì. `codec_icc.c` đọc xem bảng có mấy chiều, đoán từng số từ các ô kề nó theo mọi chiều, từ kênh vừa đọc và từ bảng cùng dạng ngay trước, rồi chỉ ghi phần đoán sai. Hồ sơ dài bị JPEG cắt thành nhiều đoạn thì được ghép lại trước. Hồ sơ nằm ở đâu trong block cũng được nhận ra, không cần ở trong JPEG. Hồ sơ đời 4 dùng thẻ `mAB ` và `mBA ` chưa có mô hình này. EXIF, XMP và phần của Photoshop đi cùng văn bản, với từ điển `meta_dict.h` biết sẵn những dòng hay gặp. Archive có JPEG hoặc hồ sơ màu tạo từ 01/01/2027 cần `drea` mới để giải; bản cũ hơn báo lỗi.
 

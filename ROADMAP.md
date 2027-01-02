@@ -75,6 +75,7 @@ Hai clip video ảnh trượt đều trong tập phát triển cũng còn thua x
 
 ## Đã xong
 
+- **JPEG nhanh gấp đôi** (02/01/2027): 2,0–2,2 lần cả hai chiều trên máy Intel có AVX2, 18 ảnh, archive không đổi một byte. Chưa đo trên chip ARM ([báo cáo](plans/reports/benchmark-270102-1645-drea-jpeg-speed-report.md)).
 - **Mô hình điểm ảnh mới cho JPEG** (02/01/2027): 204 ảnh đo nhỏ đi 1,2–2,6% tuỳ nhóm. Khoảng cách với đối thủ tốt nhất ở 54 ảnh Scratch từ +3,35% xuống +1,70%, ở 129 ảnh Office từ +6,93% xuống +4,18%. Chậm hơn 2,1 lần cả hai chiều; archive cũ vẫn đọc được ([báo cáo](plans/reports/benchmark-270102-0655-drea-jpeg-pixels-report.md)).
 - **Dữ liệu kèm theo ảnh JPEG** (01/01/2027): bảng màu trong hồ sơ ICC có mô hình riêng, và có từ điển cho những dòng mà phần mềm nào cũng ghi. 20 hồ sơ in giữ riêng nhỏ đi 51,6%, nhỏ hơn paq8px 21,0%. Trên 132 ảnh từ file Office, phần lớn hơn đối thủ tốt nhất giảm từ 9,0% xuống 6,1%, nhưng khoảng chín phần mười mức giảm đến từ hai ảnh ([báo cáo](plans/reports/benchmark-270101-2357-drea-jpeg-metadata-report.md)).
 - **Nén bản tinh chỉnh theo mô hình gốc, `--base`** (01/01/2027): phương pháp 16 và container v4. Bốn bản tinh chỉnh nhỏ đi 55,8–85,8%, so với khoảng 34–36% khi nén riêng; cần giữ file gốc để giải ([số đo](plans/270101-0104-bf16-base/spikes/spike-results.md)).
